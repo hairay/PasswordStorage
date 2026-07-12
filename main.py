@@ -154,6 +154,14 @@ class MainApplication:
         if len(value) > 40:
             entry_text.set(value[:40])
 
+    def toggle_password_visibility(self, entry, button):
+        if entry.cget("show") == "*":
+            entry.config(show="")
+            button.config(text="Hide")
+        else:
+            entry.config(show="*")
+            button.config(text="Show")
+
     def readNotes(self, event):
         """雙擊密碼列時彈出視窗顯示完整備註"""
         name = self.passwordsList.item(self.passwordsList.selection(), "text")
@@ -200,7 +208,10 @@ class MainApplication:
         tk.Label(edit_win, text="Password:", font=self.large_font).grid(row=1, column=0, sticky=tk.E, pady=5)
         pass_var = tk.StringVar(value=current_password)
         pass_var.trace("w", lambda *args: self.character_limit(pass_var))
-        tk.Entry(edit_win, font=self.large_font, textvariable=pass_var, show="*").grid(row=1, column=1)
+        pass_entry = tk.Entry(edit_win, font=self.large_font, textvariable=pass_var, show="*")
+        pass_entry.grid(row=1, column=1)
+        show_btn = tk.Button(edit_win, text="Show", width=6, cursor="hand2", command=lambda: self.toggle_password_visibility(pass_entry, show_btn))
+        show_btn.grid(row=1, column=2, padx=(2, 0))
 
         tk.Label(edit_win, text="Notes:", font=self.large_font).grid(row=2, column=0, sticky=tk.N+tk.E)
         note_text = tk.Text(edit_win, width=20, height=3, font=self.large_font)
