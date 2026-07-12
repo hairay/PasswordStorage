@@ -50,7 +50,7 @@ class MainApplication:
 
         value = db.loginUser(self.user.get(), self.password.get())
         if value == "yes":
-            self.password = ""
+            self.password.set("")
             self.passwordStorageWindow()
         elif value == "no":
             messagebox.showwarning("Incorrect Password", "You typed a wrong password")
@@ -59,7 +59,7 @@ class MainApplication:
             answer = messagebox.askquestion("Unregistered User", "Do you want to create a new one?")
             if answer == "yes":
                 db.createUser(self.user.get(), self.password.get())
-                self.password = ""
+                self.password.set("")
                 self.passwordStorageWindow()
 
     def passwordStorageWindow(self):
@@ -107,11 +107,11 @@ class MainApplication:
         self.editPasswordButton = tk.Button(self.frame1, text="Edit Selected", width=20, height=3, cursor="hand2", font=('Arial', 13), command=self.editPassword)
         self.editPasswordButton.grid(row=4, column=0)
 
-        self.savePasswordButton = tk.Button(self.frame1, text="Save New Password", width=20, height=3, cursor="hand2", font=('Arial', 13), command=lambda: self.insertNewPassword())
+        self.savePasswordButton = tk.Button(self.frame1, text="Save New Password", width=20, height=3, cursor="hand2", font=('Arial', 13), command=self.insertNewPassword)
         self.savePasswordButton.grid(row=4, column=1)
 
         # === 密碼列表（TreeView）===
-        self.label = tk.Label(self.frame2, text="Passwords List", font=("Arial", 30)).grid(row=0, columnspan=3)
+        tk.Label(self.frame2, text="Passwords List", font=("Arial", 30)).grid(row=0, columnspan=3)
 
         self.cols = ('Password', 'Notes')
 
@@ -159,13 +159,11 @@ class MainApplication:
         name = self.passwordsList.item(self.passwordsList.selection(), "text")
         notes = db.readNotes(self.user.get(), name)
 
-        if not notes:
-            pass
-        else:
-            self.notesScreen = tk.Toplevel(self.passwordsScreen)
-            self.notesScreen.title("Notes")
-            self.notesScreen.resizable(False, False)
-            self.label = tk.Label(self.notesScreen, text=notes[0][0], font=("Arial", 30)).grid(row=0, columnspan=3)
+        if notes:
+            notes_win = tk.Toplevel(self.passwordsScreen)
+            notes_win.title("Notes")
+            notes_win.resizable(False, False)
+            tk.Label(notes_win, text=notes[0][0], font=("Arial", 30)).grid(row=0, columnspan=3)
 
     def deleterow(self, event):
         """按 Backspace 或 Delete 刪除所選密碼"""
@@ -196,11 +194,13 @@ class MainApplication:
 
         tk.Label(edit_win, text="Name:", font=self.large_font).grid(row=0, column=0, sticky=tk.E)
         name_var = tk.StringVar(value=old_name)
+        name_var.trace("w", lambda *args: self.character_limit(name_var))
         tk.Entry(edit_win, font=self.large_font, textvariable=name_var).grid(row=0, column=1)
 
         tk.Label(edit_win, text="Password:", font=self.large_font).grid(row=1, column=0, sticky=tk.E, pady=5)
         pass_var = tk.StringVar(value=current_password)
-        tk.Entry(edit_win, font=self.large_font, textvariable=pass_var).grid(row=1, column=1)
+        pass_var.trace("w", lambda *args: self.character_limit(pass_var))
+        tk.Entry(edit_win, font=self.large_font, textvariable=pass_var, show="*").grid(row=1, column=1)
 
         tk.Label(edit_win, text="Notes:", font=self.large_font).grid(row=2, column=0, sticky=tk.N+tk.E)
         note_text = tk.Text(edit_win, width=20, height=3, font=self.large_font)
@@ -232,8 +232,11 @@ class MainApplication:
 
         for i, (name, password, notes) in enumerate(self.tempList, start=1):
             # 解密後顯示明文密碼
-            decoded_pass = db.cipher_suite.decrypt(password)
-            decoded_pass = decoded_pass.decode("utf-8")
+            try:
+                decoded_pass = db.cipher_suite.decrypt(password)
+                decoded_pass = decoded_pass.decode("utf-8")
+            except Exception:
+                decoded_pass = "<decrypt error>"
             # Notes 只取第一行顯示
             self.passwordsList.insert("", "end", text=name, values=(decoded_pass, notes.partition('\n')[0]))
 

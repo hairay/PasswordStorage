@@ -12,7 +12,7 @@ python main.py
 ## Architecture
 
 - `main.py` — tkinter GUI entrypoint. Calls `db.createDB()` on startup.
-- `db.py` — SQLite + Fernet encryption layer. All functions use the `@conectionDB` decorator (opens/closes connection automatically).
+- `db.py` — SQLite + Fernet encryption layer. All functions use the `@connectionDB` decorator (opens/closes connection automatically).
 - `cipher_suite` with hardcoded key is a module-level global in `db.py` (`db.cipher_suite`).
 - SQLite file `PasswordsDB` is created in CWD.
 
