@@ -36,6 +36,8 @@ class MainApplication:
         self.passwordEntry = tk.Entry(self.master, textvariable=self.password, font=self.large_font)
         self.passwordEntry.grid(row=4, column=0, padx=10, pady=5, columnspan=3)
         self.passwordEntry.config(show="*", justify="left")
+        self.passwordEntry.bind("<Return>", lambda event: self.log_in())
+        self.userEntry.bind("<Return>", lambda event: self.log_in())
 
         # 登入按鈕
         self.bottonLog = tk.Button(self.master, text="Entrar", width=40, height=3, cursor="hand2", font=self.small_font, command=lambda:self.log_in())
