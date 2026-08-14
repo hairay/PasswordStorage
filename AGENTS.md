@@ -1,7 +1,5 @@
 # PasswordStorage
 
-Tkinter GUI for storing encrypted passwords locally with SQLite.
-
 ## Run
 
 ```powershell
@@ -9,23 +7,26 @@ pip install -r requirements.txt
 python main.py
 ```
 
+`main.py` is the Tkinter entrypoint and calls `db.createDB()` before starting
+the event loop. Tkinter and SQLite are expected to be available from Python;
+only `cryptography` is listed in `requirements.txt`.
+
 ## Architecture
 
-- `main.py` — tkinter GUI entrypoint. Calls `db.createDB()` on startup.
-- `db.py` — SQLite + Fernet encryption layer. All functions use the `@connectionDB` decorator (opens/closes connection automatically).
-- `cipher_suite` with hardcoded key is a module-level global in `db.py` (`db.cipher_suite`).
-- SQLite file `PasswordsDB` is created in CWD.
+- `main.py` owns the GUI and calls the database module for every operation.
+- `db.py` owns SQLite access and Fernet encryption. Its `@connectionDB`
+  decorator opens, commits, and closes a connection for each database call.
+- The database filename is the relative path `PasswordsDB`, so it is created
+  in the process current working directory. Do not assume a fixed absolute
+  path or replace existing `PasswordsDB-*` database copies without checking.
 
-## Security notes
+## Important Constraints
 
-- Fernet key is hardcoded in `db.py:4` — **do not commit this to a public repo**.
-- Several queries (`loginUser`, `readPasswords`, `deletePassword`, `readNotes`) use f-string interpolation (`'"+user+"'`) — SQL injection risk.
-
-## Gotchas
-
-- No package manager lockfile (`uv` / `pip` freeze). Pin versions with `requirements.txt`.
-- No test suite, no CI, no linting config.
-- Login auto-creates accounts if they don't exist (see `log_in` logic in `main.py:50`).
-- Character limit of 40 enforced on name/password entries via `StringVar.trace`.
-- Passwords DB files with different names (`PasswordsDB-AV00287-41929`, `PasswordsDB-HOME_PC`) suggest machine-specific instances — agent should not assume a single DB path.
-- Double-click a row to view full notes; Backspace/Delete to remove a password.
+- The Fernet key is a module-level hardcoded value in `db.py`; changing it
+  makes existing encrypted data unreadable. Treat it as sensitive and do not
+  publish or expose it in new output.
+- Login intentionally offers to create a user when the username is absent.
+- Name and password StringVars are truncated to 40 characters in the GUI.
+- There is no test suite, CI, linter, formatter, or typechecker configured;
+  after changes, run the application with `python main.py` when GUI
+  verification is possible.

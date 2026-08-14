@@ -8,40 +8,101 @@ class MainApplication:
 
     def __init__(self, master):
         # 登入視窗 UI
-        self.large_font = ('Verdana', 25)
-        self.small_font = ('Verdana', 10)
+        self.colors = {
+            "background": "#0f172a",
+            "surface": "#1e293b",
+            "surface_light": "#334155",
+            "text": "#f8fafc",
+            "muted": "#94a3b8",
+            "accent": "#38bdf8",
+            "accent_dark": "#0284c7",
+            "input": "#f8fafc",
+            "input_text": "#0f172a",
+        }
+        self.large_font = ('Segoe UI', 18)
+        self.small_font = ('Segoe UI', 10)
         self.user = tk.StringVar()
         self.password = tk.StringVar()
 
         self.master = master
         self.master.title("Password Storage")
+        self.master.geometry("560x520")
         self.master.resizable(False, False)
+        self.master.configure(bg=self.colors["background"])
+        self.master.option_add("*Font", self.small_font)
+
+        self.style = ttk.Style()
+        self.style.theme_use("clam")
+        self.style.configure(
+            "App.Treeview",
+            background=self.colors["surface"], fieldbackground=self.colors["surface"],
+            foreground=self.colors["text"], rowheight=34, borderwidth=0,
+            font=("Segoe UI", 10),
+        )
+        self.style.configure(
+            "App.Treeview.Heading", background=self.colors["surface_light"],
+            foreground=self.colors["text"], relief="flat",
+            font=("Segoe UI", 10, "bold"),
+        )
+        self.style.map(
+            "App.Treeview",
+            background=[("selected", self.colors["accent_dark"])],
+            foreground=[("selected", "white")],
+        )
 
         # 標題
-        self.loginLabel = tk.Label(self.master, text="**Login**", width=3, height=2, font=self.large_font)
-        self.loginLabel.grid(row=0, column=1, sticky=tk.W+tk.E+tk.N+tk.S , padx=10, pady=5)
+        self.loginLabel = tk.Label(
+            self.master, text="Password Storage", font=('Segoe UI', 26, 'bold'),
+            bg=self.colors["background"], fg=self.colors["text"]
+        )
+        self.loginLabel.grid(row=0, column=0, columnspan=3, pady=(48, 8))
+        self.loginSubtitle = tk.Label(
+            self.master, text="Secure local vault", font=('Segoe UI', 11),
+            bg=self.colors["background"], fg=self.colors["muted"]
+        )
+        self.loginSubtitle.grid(row=1, column=0, columnspan=3, pady=(0, 28))
 
         # 使用者名稱
-        self.userLabel = tk.Label(self.master, text="User:", width=3, height=3, font=self.large_font)
-        self.userLabel.grid(row=1, column=1, sticky=tk.W+tk.E+tk.N+tk.S, padx=10, pady=5)
+        self.userLabel = tk.Label(
+            self.master, text="Username", font=('Segoe UI', 11, 'bold'),
+            bg=self.colors["background"], fg=self.colors["text"]
+        )
+        self.userLabel.grid(row=2, column=0, columnspan=3, sticky=tk.W, padx=92, pady=(0, 7))
 
-        self.userEntry = tk.Entry(self.master, textvariable=self.user, font=self.large_font)
-        self.userEntry.grid(row=2, column=0, padx=10, pady=5, columnspan=3)
-        self.userEntry.config(fg="black", justify="left")
+        self.userEntry = tk.Entry(
+            self.master, textvariable=self.user, font=self.large_font,
+            bg=self.colors["input"], fg=self.colors["input_text"],
+            insertbackground=self.colors["input_text"], relief="flat", bd=0,
+        )
+        self.userEntry.grid(row=3, column=0, padx=88, pady=(0, 20), columnspan=3, sticky=tk.E+tk.W)
+        self.userEntry.config(justify="left")
 
         # 密碼（顯示為 ***）
-        self.passwordLabel = tk.Label(self.master, text="Password:", width=3, height=3, font=self.large_font)
-        self.passwordLabel.grid(row=3, column=1, sticky=tk.W+tk.E+tk.N+tk.S, padx=10, pady=5)
+        self.passwordLabel = tk.Label(
+            self.master, text="Password", font=('Segoe UI', 11, 'bold'),
+            bg=self.colors["background"], fg=self.colors["text"]
+        )
+        self.passwordLabel.grid(row=4, column=0, columnspan=3, sticky=tk.W, padx=92, pady=(0, 7))
 
-        self.passwordEntry = tk.Entry(self.master, textvariable=self.password, font=self.large_font)
-        self.passwordEntry.grid(row=4, column=0, padx=10, pady=5, columnspan=3)
+        self.passwordEntry = tk.Entry(
+            self.master, textvariable=self.password, font=self.large_font,
+            bg=self.colors["input"], fg=self.colors["input_text"],
+            insertbackground=self.colors["input_text"], relief="flat", bd=0,
+        )
+        self.passwordEntry.grid(row=5, column=0, padx=88, pady=(0, 28), columnspan=3, sticky=tk.E+tk.W)
         self.passwordEntry.config(show="*", justify="left")
         self.passwordEntry.bind("<Return>", lambda event: self.log_in())
         self.userEntry.bind("<Return>", lambda event: self.log_in())
 
         # 登入按鈕
-        self.bottonLog = tk.Button(self.master, text="Entrar", width=40, height=3, cursor="hand2", font=self.small_font, command=lambda:self.log_in())
-        self.bottonLog.grid(row=5, column=1, padx=10, pady=11)
+        self.bottonLog = tk.Button(
+            self.master, text="Sign in", width=34, height=2, cursor="hand2",
+            font=('Segoe UI', 11, 'bold'), bg=self.colors["accent"],
+            fg=self.colors["background"], activebackground=self.colors["accent_dark"],
+            activeforeground="white", relief="flat", bd=0,
+            command=lambda: self.log_in()
+        )
+        self.bottonLog.grid(row=6, column=0, columnspan=3, padx=88, pady=0, sticky=tk.E+tk.W)
 
         # 限制名稱／密碼輸入長度最多 40 字元
         self.user.trace("w", lambda *args: self.character_limit(self.user))
@@ -72,55 +133,76 @@ class MainApplication:
         # 隱藏登入視窗，開啟主視窗
         self.master.withdraw()
         self.passwordsScreen = tk.Toplevel(self.master)
+        self.passwordsScreen.title("Your Passwords")
+        self.passwordsScreen.configure(bg=self.colors["background"])
         self.passwordsScreen.resizable(False, False)
-        self.frame1 = tk.Frame(self.passwordsScreen)  # 上方：新增密碼區
-        self.frame1.pack()
-        self.frame2 = tk.Frame(self.passwordsScreen)  # 下方：密碼列表
-        self.frame2.pack()
+        self.frame1 = tk.Frame(self.passwordsScreen, bg=self.colors["surface"], padx=24, pady=20)  # 上方：新增密碼區
+        self.frame1.pack(fill="x", padx=20, pady=(20, 10))
+        self.frame2 = tk.Frame(self.passwordsScreen, bg=self.colors["background"], padx=20, pady=4)  # 下方：密碼列表
+        self.frame2.pack(fill="both", expand=True)
 
         # === 新增密碼表單 ===
-        self.addPasswordLabel = tk.Label(self.frame1, text="Add New Password", font=self.large_font)
-        self.addPasswordLabel.grid(row=0, column=1, sticky=tk.W+tk.E+tk.N+tk.S)
+        self.addPasswordLabel = tk.Label(
+            self.frame1, text="Add New Password", font=('Segoe UI', 18, 'bold'),
+            bg=self.colors["surface"], fg=self.colors["text"]
+        )
+        self.addPasswordLabel.grid(row=0, column=1, sticky=tk.W+tk.E+tk.N+tk.S, pady=(0, 16))
 
-        self.nameLabel = tk.Label(self.frame1, text="Name:", font=self.large_font)
+        self.nameLabel = tk.Label(self.frame1, text="Name", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.nameLabel.grid(row=1, column=0, sticky=tk.E)
 
-        self.nameEntry = tk.Entry(self.frame1, font=self.large_font, textvariable=self.newNameList)
-        self.nameEntry.grid(row=1, column=1)
-        self.nameEntry.config(fg="black", justify="left")
+        self.nameEntry = tk.Entry(
+            self.frame1, font=('Segoe UI', 12), textvariable=self.newNameList,
+            bg=self.colors["input"], fg=self.colors["input_text"], relief="flat", bd=0,
+        )
+        self.nameEntry.grid(row=1, column=1, padx=(12, 0), ipady=5, sticky=tk.E+tk.W)
+        self.nameEntry.config(justify="left")
 
-        self.passwordLabel = tk.Label(self.frame1, text="Password:", font=self.large_font)
+        self.passwordLabel = tk.Label(self.frame1, text="Password", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.passwordLabel.grid(row=2, column=0, sticky=tk.E, pady=5)
 
-        self.passwordEntry = tk.Entry(self.frame1, font=self.large_font, textvariable=self.newPasswordList)
-        self.passwordEntry.grid(row=2, column=1)
-        self.passwordEntry.config(fg="black", justify="left")
+        self.passwordEntry = tk.Entry(
+            self.frame1, font=('Segoe UI', 12), textvariable=self.newPasswordList,
+            bg=self.colors["input"], fg=self.colors["input_text"], relief="flat", bd=0,
+        )
+        self.passwordEntry.grid(row=2, column=1, padx=(12, 0), ipady=5, sticky=tk.E+tk.W)
+        self.passwordEntry.config(justify="left")
 
-        self.noteLabel = tk.Label(self.frame1, text="Notes:", font=self.large_font)
+        self.noteLabel = tk.Label(self.frame1, text="Notes", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.noteLabel.grid(row=3, column=0, sticky=tk.N+tk.E)
 
-        self.noteText = tk.Text(self.frame1,width=20,height=3, font=self.large_font)
-        self.noteText.grid(row=3, column=1)
+        self.noteText = tk.Text(self.frame1, width=28, height=3, font=('Segoe UI', 11), relief="flat", bd=0)
+        self.noteText.grid(row=3, column=1, padx=(12, 0), pady=(0, 12), sticky=tk.E+tk.W)
         self.scrollVertNoteText = tk.Scrollbar(self.frame1, command=self.noteText.yview)
         self.scrollVertNoteText.grid(row=3, column=2, sticky="nsew")
         self.noteText.config(yscrollcommand=self.scrollVertNoteText.set)
 
         # 編輯／新增按鈕
-        self.editPasswordButton = tk.Button(self.frame1, text="Edit Selected", width=20, height=3, cursor="hand2", font=('Arial', 13), command=self.editPassword)
-        self.editPasswordButton.grid(row=4, column=0)
+        self.editPasswordButton = tk.Button(
+            self.frame1, text="Edit Selected", width=18, height=2, cursor="hand2",
+            font=('Segoe UI', 10, 'bold'), bg=self.colors["surface_light"], fg=self.colors["text"],
+            activebackground=self.colors["accent_dark"], activeforeground="white", relief="flat", bd=0,
+            command=self.editPassword
+        )
+        self.editPasswordButton.grid(row=4, column=0, pady=(4, 0))
 
-        self.savePasswordButton = tk.Button(self.frame1, text="Save New Password", width=20, height=3, cursor="hand2", font=('Arial', 13), command=self.insertNewPassword)
-        self.savePasswordButton.grid(row=4, column=1)
+        self.savePasswordButton = tk.Button(
+            self.frame1, text="Save New Password", width=20, height=2, cursor="hand2",
+            font=('Segoe UI', 10, 'bold'), bg=self.colors["accent"], fg=self.colors["background"],
+            activebackground=self.colors["accent_dark"], activeforeground="white", relief="flat", bd=0,
+            command=self.insertNewPassword
+        )
+        self.savePasswordButton.grid(row=4, column=1, pady=(4, 0))
 
         # === 密碼列表（TreeView）===
-        tk.Label(self.frame2, text="Passwords List", font=("Arial", 30)).grid(row=0, columnspan=3)
+        tk.Label(
+            self.frame2, text="Passwords List", font=('Segoe UI', 20, 'bold'),
+            bg=self.colors["background"], fg=self.colors["text"]
+        ).grid(row=0, columnspan=3, pady=(0, 10))
 
         self.cols = ('Password', 'Notes')
 
-        self.style = ttk.Style()
-        self.style.configure("mystyle.Treeview.Heading", font=('Calibri', 13, 'bold'))
-
-        self.passwordsList = ttk.Treeview(self.frame2, columns=self.cols, style="mystyle.Treeview")
+        self.passwordsList = ttk.Treeview(self.frame2, columns=self.cols, style="App.Treeview")
         self.passwordsList.grid(row=1, column=0, columnspan=2)
         self.scrollVertPasswordsList = tk.Scrollbar(self.frame2, command=self.passwordsList.yview)
         self.scrollVertPasswordsList.grid(row=1, column=3, sticky="nsew")
@@ -128,9 +210,9 @@ class MainApplication:
 
         # 設定三欄：Name（#0）、Password、Notes
         self.passwordsList.heading("#0", text="Name")
-        self.passwordsList.column("#0", width=150)
+        self.passwordsList.column("#0", width=170)
         self.passwordsList.heading("Password", text="Password")
-        self.passwordsList.column("Password", width=150)
+        self.passwordsList.column("Password", width=170)
         self.passwordsList.heading("Notes", text="Notes")
         self.passwordsList.column("Notes", width=300)
         self.passwordsList.grid(row=1, column=0, columnspan=2, pady=5, padx=5)
@@ -172,8 +254,13 @@ class MainApplication:
         if notes:
             notes_win = tk.Toplevel(self.passwordsScreen)
             notes_win.title("Notes")
+            notes_win.configure(bg=self.colors["background"])
             notes_win.resizable(False, False)
-            tk.Label(notes_win, text=notes[0][0], font=("Arial", 30)).grid(row=0, columnspan=3)
+            tk.Label(
+                notes_win, text=notes[0][0], font=('Segoe UI', 12), width=42,
+                justify="left", anchor="nw", wraplength=480,
+                bg=self.colors["surface"], fg=self.colors["text"], padx=18, pady=18
+            ).grid(row=0, padx=18, pady=18)
 
     def deleterow(self, event):
         """按 Backspace 或 Delete 刪除所選密碼"""
@@ -200,24 +287,35 @@ class MainApplication:
         # 開啟編輯視窗，預先填入當前資料
         edit_win = tk.Toplevel(self.passwordsScreen)
         edit_win.title("Edit Password")
+        edit_win.configure(bg=self.colors["background"])
         edit_win.resizable(False, False)
 
-        tk.Label(edit_win, text="Name:", font=self.large_font).grid(row=0, column=0, sticky=tk.E)
+        label_options = {"font": self.small_font, "bg": self.colors["background"], "fg": self.colors["muted"]}
+        entry_options = {
+            "font": ('Segoe UI', 12), "bg": self.colors["input"],
+            "fg": self.colors["input_text"], "relief": "flat", "bd": 0,
+        }
+        tk.Label(edit_win, text="Name", **label_options).grid(row=0, column=0, sticky=tk.E, padx=(18, 10), pady=(18, 8))
         name_var = tk.StringVar(value=old_name)
         name_var.trace("w", lambda *args: self.character_limit(name_var))
-        tk.Entry(edit_win, font=self.large_font, textvariable=name_var).grid(row=0, column=1)
+        tk.Entry(edit_win, textvariable=name_var, **entry_options).grid(row=0, column=1, padx=(0, 18), ipady=5, pady=(18, 8))
 
-        tk.Label(edit_win, text="Password:", font=self.large_font).grid(row=1, column=0, sticky=tk.E, pady=5)
+        tk.Label(edit_win, text="Password", **label_options).grid(row=1, column=0, sticky=tk.E, padx=(18, 10), pady=8)
         pass_var = tk.StringVar(value=current_password)
         pass_var.trace("w", lambda *args: self.character_limit(pass_var))
-        pass_entry = tk.Entry(edit_win, font=self.large_font, textvariable=pass_var, show="*")
-        pass_entry.grid(row=1, column=1)
-        show_btn = tk.Button(edit_win, text="Show", width=6, cursor="hand2", command=lambda: self.toggle_password_visibility(pass_entry, show_btn))
+        pass_entry = tk.Entry(edit_win, textvariable=pass_var, show="*", **entry_options)
+        pass_entry.grid(row=1, column=1, padx=(0, 18), ipady=5, pady=8)
+        show_btn = tk.Button(
+            edit_win, text="Show", width=6, cursor="hand2", bg=self.colors["surface_light"],
+            fg=self.colors["text"], activebackground=self.colors["accent_dark"],
+            activeforeground="white", relief="flat", bd=0,
+            command=lambda: self.toggle_password_visibility(pass_entry, show_btn)
+        )
         show_btn.grid(row=1, column=2, padx=(2, 0))
 
-        tk.Label(edit_win, text="Notes:", font=self.large_font).grid(row=2, column=0, sticky=tk.N+tk.E)
-        note_text = tk.Text(edit_win, width=20, height=3, font=self.large_font)
-        note_text.grid(row=2, column=1)
+        tk.Label(edit_win, text="Notes", **label_options).grid(row=2, column=0, sticky=tk.N+tk.E, padx=(18, 10), pady=8)
+        note_text = tk.Text(edit_win, width=28, height=4, font=('Segoe UI', 11), relief="flat", bd=0)
+        note_text.grid(row=2, column=1, padx=(0, 18), pady=8)
         note_text.insert("1.0", current_notes)
         scroll = tk.Scrollbar(edit_win, command=note_text.yview)
         scroll.grid(row=2, column=2, sticky="nsew")
@@ -237,7 +335,12 @@ class MainApplication:
             self.passwordsList.delete(*self.passwordsList.get_children())
             self.passwordTabler()
 
-        tk.Button(edit_win, text="Save", width=20, height=2, cursor="hand2", font=('Arial', 13), command=save_edit).grid(row=3, column=1)
+        tk.Button(
+            edit_win, text="Save Changes", width=20, height=2, cursor="hand2",
+            font=('Segoe UI', 10, 'bold'), bg=self.colors["accent"], fg=self.colors["background"],
+            activebackground=self.colors["accent_dark"], activeforeground="white", relief="flat", bd=0,
+            command=save_edit
+        ).grid(row=3, column=1, pady=(8, 18))
 
     def passwordTabler(self):
         """從資料庫讀取該使用者密碼並填入 TreeView"""
