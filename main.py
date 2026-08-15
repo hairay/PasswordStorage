@@ -564,7 +564,7 @@ class MainApplication:
         label_options = {"font": self.small_font, "bg": self.colors["background"], "fg": self.colors["muted"]}
         entry_options = {
             "font": ('Segoe UI', 12), "bg": self.colors["input"],
-            "fg": self.colors["input_text"], "relief": "flat", bd: 0,
+            "fg": self.colors["input_text"], "relief": "flat", "bd": 0,
         }
 
         # 1. 編輯名稱
