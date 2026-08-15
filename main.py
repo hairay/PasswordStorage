@@ -1,6 +1,8 @@
 import tkinter as tk
+import sqlite3
 from tkinter import ttk
 from tkinter import messagebox
+from cryptography.fernet import InvalidToken
 import db
 
 
@@ -110,8 +112,15 @@ class MainApplication:
 
     def log_in(self):
         """驗證帳號，不存在則詢問是否自動建立"""
+        try:
+            value = db.loginUser(self.user.get(), self.password.get())
+        except ValueError as error:
+            messagebox.showwarning("Invalid login", str(error))
+            return
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
+            return
 
-        value = db.loginUser(self.user.get(), self.password.get())
         if value == "yes":
             self.password.set("")
             self.passwordStorageWindow()
@@ -121,7 +130,14 @@ class MainApplication:
             # 使用者不存在，詢問是否自動建檔
             answer = messagebox.askquestion("Unregistered User", "Do you want to create a new one?")
             if answer == "yes":
-                db.createUser(self.user.get(), self.password.get())
+                try:
+                    db.createUser(self.user.get(), self.password.get())
+                except ValueError as error:
+                    messagebox.showwarning("Invalid account", str(error))
+                    return
+                except sqlite3.IntegrityError:
+                    messagebox.showwarning("Account exists", "This username is already in use.")
+                    return
                 self.password.set("")
                 self.passwordStorageWindow()
 
@@ -248,8 +264,11 @@ class MainApplication:
 
     def readNotes(self, event):
         """雙擊密碼列時彈出視窗顯示完整備註"""
-        name = self.passwordsList.item(self.passwordsList.selection(), "text")
-        notes = db.readNotes(self.user.get(), name)
+        selection = self.passwordsList.selection()
+        if not selection:
+            return
+        password_id = int(selection[0])
+        notes = db.readNotes(self.user.get(), password_id)
 
         if notes:
             notes_win = tk.Toplevel(self.passwordsScreen)
@@ -264,12 +283,15 @@ class MainApplication:
 
     def deleterow(self, event):
         """按 Backspace 或 Delete 刪除所選密碼"""
-        name = self.passwordsList.item(self.passwordsList.selection(), "text")
         row_selected = self.passwordsList.selection()
+        if not row_selected:
+            return
+        password_id = int(row_selected[0])
+        name = self.passwordsList.item(row_selected[0], "text")
 
         answer = messagebox.askquestion("Delete Password", "Are you sure you want to delete "+name+" password?")
         if answer == "yes":
-            db.deletePassword(self.user.get(), name)
+            db.deletePassword(self.user.get(), password_id)
             self.passwordsList.delete(row_selected)
 
     def editPassword(self):
@@ -279,9 +301,18 @@ class MainApplication:
             messagebox.showwarning("Warning", "Select a password to edit")
             return
         # 從 TreeView 取得當前值
-        old_name = self.passwordsList.item(selection, "text")
-        current_password = self.passwordsList.item(selection, "values")[0]
-        notes = db.readNotes(self.user.get(), old_name)
+        password_id = int(selection[0])
+        old_name = self.passwordsList.item(selection[0], "text")
+        encrypted_password = db.readPassword(self.user.get(), password_id)
+        if encrypted_password is None:
+            messagebox.showerror("Password unavailable", "The selected password no longer exists.")
+            return
+        try:
+            current_password = db.decryptPassword(encrypted_password)
+        except (InvalidToken, UnicodeDecodeError):
+            messagebox.showerror("Password unavailable", "The selected password cannot be decrypted.")
+            return
+        notes = db.readNotes(self.user.get(), password_id)
         current_notes = notes[0][0] if notes else ""
 
         # 開啟編輯視窗，預先填入當前資料
@@ -329,7 +360,11 @@ class MainApplication:
             if new_pass.isspace() or new_pass == "" or new_name.isspace() or new_name == "":
                 messagebox.showwarning("Warning", "Name and Password cannot be empty")
                 return
-            db.updatePassword(self.user.get(), old_name, new_name, new_pass, new_notes)
+            try:
+                db.updatePassword(self.user.get(), password_id, new_name, new_pass, new_notes)
+            except ValueError as error:
+                messagebox.showwarning("Invalid password", str(error))
+                return
             edit_win.destroy()
             # 重新載入列表
             self.passwordsList.delete(*self.passwordsList.get_children())
@@ -346,22 +381,33 @@ class MainApplication:
         """從資料庫讀取該使用者密碼並填入 TreeView"""
         self.tempList = db.readPasswords(self.user.get())
 
-        for i, (name, password, notes) in enumerate(self.tempList, start=1):
-            # 解密後顯示明文密碼
+        for password_id, name, password, notes in self.tempList:
+            # Keep passwords masked in the list; reveal them only in the edit dialog.
             try:
-                decoded_pass = db.cipher_suite.decrypt(password)
-                decoded_pass = decoded_pass.decode("utf-8")
-            except Exception:
-                decoded_pass = "<decrypt error>"
+                db.decryptPassword(password)
+                masked_pass = "********"
+            except (InvalidToken, UnicodeDecodeError, TypeError):
+                masked_pass = "<unavailable>"
             # Notes 只取第一行顯示
-            self.passwordsList.insert("", "end", text=name, values=(decoded_pass, notes.partition('\n')[0]))
+            notes = notes or ""
+            self.passwordsList.insert(
+                "", "end", iid=str(password_id), text=name,
+                values=(masked_pass, notes.partition('\n')[0])
+            )
 
     def insertNewPassword(self):
         """新增一組密碼到資料庫"""
         if self.newPasswordList.get().isspace() or self.newPasswordList.get() == "" or self.newNameList.get().isspace() or self.newNameList.get() == "":
             messagebox.showwarning("Warning!", "Name and Password cannot be empty")
         else:
-            db.insertPasswordData(self.user.get(), self.newNameList.get(), self.newPasswordList.get(), self.noteText.get("1.0", tk.END))
+            try:
+                db.insertPasswordData(
+                    self.user.get(), self.newNameList.get(), self.newPasswordList.get(),
+                    self.noteText.get("1.0", tk.END)
+                )
+            except ValueError as error:
+                messagebox.showwarning("Invalid password", str(error))
+                return
             # 清空輸入欄
             self.newNameList.set("")
             self.newPasswordList.set("")
@@ -374,7 +420,7 @@ class MainApplication:
     def on_closing(self):
         """關閉視窗前確認"""
         if messagebox.askokcancel("Quit", "Do you want to quit?"):
-            root.destroy()
+            self.master.destroy()
 
 
 if __name__ == "__main__":

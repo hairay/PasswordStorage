@@ -16,9 +16,10 @@ only `cryptography` is listed in `requirements.txt`.
 - `main.py` owns the GUI and calls the database module for every operation.
 - `db.py` owns SQLite access and Fernet encryption. Its `@connectionDB`
   decorator opens, commits, and closes a connection for each database call.
-- The database filename is the relative path `PasswordsDB`, so it is created
-  in the process current working directory. Do not assume a fixed absolute
-  path or replace existing `PasswordsDB-*` database copies without checking.
+- `db.py` stores the database as `PasswordsDB` next to the module, independent
+  of the process current working directory. Keep the adjacent ignored
+  `PasswordsDB.key` with it; do not replace existing `PasswordsDB-*` copies
+  without checking.
 
 ## Important Constraints
 
