@@ -1,3 +1,13 @@
+# ==============================================================================
+# 模組名稱：main.py
+# 功能描述：密碼管理器的圖形使用者介面（Tkinter GUI）主程式。
+# 核心功能：
+#   1. 使用者登入與自動註冊流程。
+#   2. 密碼保險庫主介面：新增密碼、強密碼隨機生成、即時搜尋過濾。
+#   3. 密碼清單 Treeview 表格展示、隱藏遮蔽（********）。
+#   4. 剪貼簿一鍵複製（密碼／名稱）、雙擊彈出詳細備註、編輯視窗與右鍵選單。
+# ==============================================================================
+
 import secrets
 import sqlite3
 import string
@@ -9,10 +19,17 @@ import db
 
 
 def generate_strong_password(length=16):
-    """產生包含大小寫字母、數字及特殊符號的隨機強密碼"""
+    """
+    產生包含大小寫字母、數字及特殊符號的密碼學安全隨機強密碼。
+    :param length: 密碼字元長度（預設為 16）
+    :return: 符合安全性條件的強密碼字串
+    """
+    # 定義所有可用字元集（英文字母大小寫 + 數字 + 特殊符號）
     chars = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
     while True:
+        # 使用 secrets 模組進行密碼學安全的隨機選取（比 random 模組更安全）
         pwd = "".join(secrets.choice(chars) for _ in range(length))
+        # 確保密碼同時滿足 4 個條件：至少 1 個小寫字母、1 個大寫字母、1 個數字、1 個特殊字元
         if (
             any(c.islower() for c in pwd)
             and any(c.isupper() for c in pwd)
@@ -23,34 +40,46 @@ def generate_strong_password(length=16):
 
 
 class MainApplication:
+    """
+    密碼管理器主應用程式類別。
+    負責掌管登入視窗、主儲存視窗與所有子視窗的 UI 與事件處理。
+    """
 
     def __init__(self, master):
-        # 登入視窗 UI
+        """
+        初始化登入視窗介面。
+        :param master: Tkinter 根視窗 (tk.Tk 實例)
+        """
+        # --- 1. UI 色彩主題配置（現代深色系 Slate 風格）---
         self.colors = {
-            "background": "#0f172a",
-            "surface": "#1e293b",
-            "surface_light": "#334155",
-            "text": "#f8fafc",
-            "muted": "#94a3b8",
-            "accent": "#38bdf8",
-            "accent_dark": "#0284c7",
-            "input": "#f8fafc",
-            "input_text": "#0f172a",
-            "danger": "#ef4444",
-            "danger_dark": "#dc2626",
+            "background": "#0f172a",      # 主背景深藍灰
+            "surface": "#1e293b",         # 卡片/面板背景
+            "surface_light": "#334155",   # 淺色次級表面
+            "text": "#f8fafc",            # 主要文字顏色（亮白）
+            "muted": "#94a3b8",           # 次要/提示文字（淺灰藍）
+            "accent": "#38bdf8",          # 強調主色（天空藍）
+            "accent_dark": "#0284c7",     # 強調色按下時深色
+            "input": "#f8fafc",           # 輸入框背景色
+            "input_text": "#0f172a",      # 輸入框文字色
+            "danger": "#ef4444",          # 危險操作顏色（紅色）
+            "danger_dark": "#dc2626",     # 危險操作深紅
         }
         self.large_font = ('Segoe UI', 18)
         self.small_font = ('Segoe UI', 10)
+
+        # Tkinter 響應式字串變數（用於綁定輸入框內容）
         self.user = tk.StringVar()
         self.password = tk.StringVar()
 
+        # --- 2. 視窗基礎屬性設定 ---
         self.master = master
         self.master.title("Password Storage")
-        self.master.geometry("560x520")
-        self.master.resizable(False, False)
+        self.master.geometry("560x520")     # 設定初始寬高
+        self.master.resizable(False, False) # 禁止調整視窗大小
         self.master.configure(bg=self.colors["background"])
         self.master.option_add("*Font", self.small_font)
 
+        # --- 3. ttk 表格風格設定 (Treeview Style) ---
         self.style = ttk.Style()
         self.style.theme_use("clam")
         self.style.configure(
@@ -70,19 +99,22 @@ class MainApplication:
             foreground=[("selected", "white")],
         )
 
-        # 標題
+        # --- 4. 登入視窗元件排版 (Grid 佈局) ---
+        # 主標題
         self.loginLabel = tk.Label(
             self.master, text="Password Storage", font=('Segoe UI', 26, 'bold'),
             bg=self.colors["background"], fg=self.colors["text"]
         )
         self.loginLabel.grid(row=0, column=0, columnspan=3, pady=(48, 8))
+
+        # 副標題說明
         self.loginSubtitle = tk.Label(
             self.master, text="Secure local vault", font=('Segoe UI', 11),
             bg=self.colors["background"], fg=self.colors["muted"]
         )
         self.loginSubtitle.grid(row=1, column=0, columnspan=3, pady=(0, 28))
 
-        # 使用者名稱
+        # 使用者名稱標籤與輸入框
         self.userLabel = tk.Label(
             self.master, text="Username", font=('Segoe UI', 11, 'bold'),
             bg=self.colors["background"], fg=self.colors["text"]
@@ -97,7 +129,7 @@ class MainApplication:
         self.userEntry.grid(row=3, column=0, padx=88, pady=(0, 20), columnspan=3, sticky=tk.E+tk.W)
         self.userEntry.config(justify="left")
 
-        # 密碼（顯示為 ***）
+        # 登入密碼標籤與輸入框（show="*" 隱藏密碼字元）
         self.passwordLabel = tk.Label(
             self.master, text="Password", font=('Segoe UI', 11, 'bold'),
             bg=self.colors["background"], fg=self.colors["text"]
@@ -111,6 +143,8 @@ class MainApplication:
         )
         self.passwordEntry.grid(row=5, column=0, padx=88, pady=(0, 28), columnspan=3, sticky=tk.E+tk.W)
         self.passwordEntry.config(show="*", justify="left")
+
+        # 鍵盤事件綁定：在帳號或密碼框按 Enter 直接登入
         self.passwordEntry.bind("<Return>", lambda event: self.log_in())
         self.userEntry.bind("<Return>", lambda event: self.log_in())
 
@@ -124,13 +158,19 @@ class MainApplication:
         )
         self.buttonLog.grid(row=6, column=0, columnspan=3, padx=88, pady=0, sticky=tk.E+tk.W)
 
-        # 限制名稱／密碼輸入長度最多 40 字元
+        # 監聽字串變動，限制帳號與密碼長度最多 40 字元
         self.user.trace("w", lambda *args: self.character_limit(self.user))
         self.password.trace("w", lambda *args: self.character_limit(self.password))
 
     def log_in(self):
-        """驗證帳號，不存在則詢問是否自動建立"""
+        """
+        執行使用者登入驗證流程：
+        - 驗證成功：開啟密碼保險庫主視窗。
+        - 密碼錯誤：提示錯誤。
+        - 帳號不存在：彈出對話框詢問是否立即建立新帳號（自動註冊）。
+        """
         try:
+            # 呼叫 db.py 的 loginUser 進行身分驗證
             value = db.loginUser(self.user.get(), self.password.get())
         except ValueError as error:
             messagebox.showwarning("Invalid login", str(error))
@@ -140,12 +180,14 @@ class MainApplication:
             return
 
         if value == "yes":
+            # 登入成功：清除密碼暫存，開啟密碼視窗
             self.password.set("")
             self.passwordStorageWindow()
         elif value == "no":
+            # 密碼錯誤
             messagebox.showwarning("Incorrect Password", "You typed a wrong password")
         elif value == "error":
-            # 使用者不存在，詢問是否自動建檔
+            # 使用者不存在：詢問是否自動建立新帳號
             answer = messagebox.askquestion("Unregistered User", "Do you want to create a new one?")
             if answer == "yes":
                 try:
@@ -159,35 +201,44 @@ class MainApplication:
                 except sqlite3.Error as error:
                     messagebox.showerror("Database error", str(error))
                     return
+                # 建立完成後直接進入保險庫視窗
                 self.password.set("")
                 self.passwordStorageWindow()
 
     def passwordStorageWindow(self):
-        """主儲存視窗：上方為新增區，下方為密碼列表"""
+        """
+        主保險庫視窗：
+        - 上半部 (frame1)：新增密碼表單（名稱、密碼、隨機生成按鈕、備註與儲存按鈕）。
+        - 下半部 (frame2)：即時搜尋列、密碼清單表格 (Treeview)、操作按鈕列與右鍵選單。
+        """
         self.newNameList = tk.StringVar()
         self.newPasswordList = tk.StringVar()
         self.searchQuery = tk.StringVar()
-        self.tempList = []
+        self.tempList = []  # 存放目前使用者的所有密碼資料快取
 
-        # 隱藏登入視窗，開啟主視窗
+        # 隱藏原登入視窗，開啟保險庫主視窗 (Toplevel)
         self.master.withdraw()
         self.passwordsScreen = tk.Toplevel(self.master)
         self.passwordsScreen.title("Your Passwords")
         self.passwordsScreen.configure(bg=self.colors["background"])
         self.passwordsScreen.resizable(False, False)
 
+        # 建立上下兩個主要面板 Frame
         self.frame1 = tk.Frame(self.passwordsScreen, bg=self.colors["surface"], padx=24, pady=20)  # 上方：新增密碼區
         self.frame1.pack(fill="x", padx=20, pady=(20, 10))
-        self.frame2 = tk.Frame(self.passwordsScreen, bg=self.colors["background"], padx=20, pady=4)  # 下方：密碼列表
+        self.frame2 = tk.Frame(self.passwordsScreen, bg=self.colors["background"], padx=20, pady=4)  # 下方：密碼列表區
         self.frame2.pack(fill="both", expand=True)
 
-        # === 新增密碼表單 ===
+        # -------------------------------------------------------------
+        # === 上半部：新增密碼表單 (frame1) ===
+        # -------------------------------------------------------------
         self.addPasswordLabel = tk.Label(
             self.frame1, text="Add New Password", font=('Segoe UI', 18, 'bold'),
             bg=self.colors["surface"], fg=self.colors["text"]
         )
         self.addPasswordLabel.grid(row=0, column=0, columnspan=3, sticky=tk.W, pady=(0, 16))
 
+        # 1. 服務／名稱 (Name)
         self.nameLabel = tk.Label(self.frame1, text="Name", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.nameLabel.grid(row=1, column=0, sticky=tk.E, padx=(0, 12))
 
@@ -198,10 +249,10 @@ class MainApplication:
         self.nameEntry.grid(row=1, column=1, ipady=5, sticky=tk.E+tk.W, columnspan=2)
         self.nameEntry.config(justify="left")
 
+        # 2. 密碼 (Password) + 快速產生按鈕
         self.passwordLabel = tk.Label(self.frame1, text="Password", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.passwordLabel.grid(row=2, column=0, sticky=tk.E, padx=(0, 12), pady=8)
 
-        # 密碼輸入框與產生按鈕容器
         pass_box = tk.Frame(self.frame1, bg=self.colors["surface"])
         pass_box.grid(row=2, column=1, columnspan=2, sticky=tk.E+tk.W, pady=8)
 
@@ -212,6 +263,7 @@ class MainApplication:
         self.newPassEntry.pack(side="left", fill="x", expand=True, ipady=5)
         self.newPassEntry.config(justify="left")
 
+        # ⚡ 產生隨機強密碼按鈕
         self.generateBtn = tk.Button(
             pass_box, text="⚡ Generate", cursor="hand2", font=('Segoe UI', 9, 'bold'),
             bg=self.colors["surface_light"], fg=self.colors["accent"],
@@ -221,6 +273,7 @@ class MainApplication:
         )
         self.generateBtn.pack(side="right", padx=(8, 0), ipady=4)
 
+        # 3. 備註 (Notes) - 多行文字輸入框與捲軸
         self.noteLabel = tk.Label(self.frame1, text="Notes", font=self.small_font, bg=self.colors["surface"], fg=self.colors["muted"])
         self.noteLabel.grid(row=3, column=0, sticky=tk.N+tk.E, padx=(0, 12))
 
@@ -233,7 +286,7 @@ class MainApplication:
         self.scrollVertNoteText.pack(side="right", fill="y")
         self.noteText.config(yscrollcommand=self.scrollVertNoteText.set)
 
-        # 儲存按鈕
+        # 4. 儲存按鈕
         self.savePasswordButton = tk.Button(
             self.frame1, text="Save New Password", height=2, cursor="hand2",
             font=('Segoe UI', 10, 'bold'), bg=self.colors["accent"], fg=self.colors["background"],
@@ -242,7 +295,9 @@ class MainApplication:
         )
         self.savePasswordButton.grid(row=4, column=1, columnspan=2, sticky=tk.E+tk.W, pady=(4, 0))
 
-        # === 密碼列表（TreeView & Search）===
+        # -------------------------------------------------------------
+        # === 下半部：密碼列表與搜尋 (frame2) ===
+        # -------------------------------------------------------------
         header_frame = tk.Frame(self.frame2, bg=self.colors["background"])
         header_frame.pack(fill="x", pady=(0, 8))
 
@@ -251,7 +306,7 @@ class MainApplication:
             bg=self.colors["background"], fg=self.colors["text"]
         ).pack(side="left")
 
-        # 搜尋欄
+        # 🔍 即時搜尋框
         search_container = tk.Frame(header_frame, bg=self.colors["background"])
         search_container.pack(side="right")
 
@@ -265,9 +320,10 @@ class MainApplication:
             bg=self.colors["input"], fg=self.colors["input_text"], relief="flat", bd=0, width=20
         )
         self.searchEntry.pack(side="left", ipady=3)
+        # 當搜尋字串變化時，自動觸發即時過濾
         self.searchQuery.trace("w", lambda *args: self.filterPasswords())
 
-        # Treeview 與捲軸
+        # Treeview 表格與捲軸
         tree_frame = tk.Frame(self.frame2, bg=self.colors["background"])
         tree_frame.pack(fill="both", expand=True)
 
@@ -276,6 +332,7 @@ class MainApplication:
         self.scrollVertPasswordsList = tk.Scrollbar(tree_frame, command=self.passwordsList.yview)
         self.passwordsList.config(yscrollcommand=self.scrollVertPasswordsList.set)
 
+        # 設定欄位標題與寬度
         self.passwordsList.heading("#0", text="Name")
         self.passwordsList.column("#0", width=180)
         self.passwordsList.heading("Password", text="Password")
@@ -286,10 +343,13 @@ class MainApplication:
         self.passwordsList.pack(side="left", fill="both", expand=True)
         self.scrollVertPasswordsList.pack(side="right", fill="y")
 
-        # 操作快捷工具列
+        # -------------------------------------------------------------
+        # === 操作按鈕工具列 (Action Bar) ===
+        # -------------------------------------------------------------
         action_bar = tk.Frame(self.frame2, bg=self.colors["background"])
         action_bar.pack(fill="x", pady=(10, 16))
 
+        # 複製密碼
         self.copyPassBtn = tk.Button(
             action_bar, text="📋 Copy Password", cursor="hand2",
             font=('Segoe UI', 10, 'bold'), bg=self.colors["surface_light"], fg=self.colors["text"],
@@ -298,6 +358,7 @@ class MainApplication:
         )
         self.copyPassBtn.pack(side="left", padx=(0, 8))
 
+        # 複製名稱
         self.copyNameBtn = tk.Button(
             action_bar, text="📋 Copy Name", cursor="hand2",
             font=('Segoe UI', 10), bg=self.colors["surface"], fg=self.colors["text"],
@@ -306,6 +367,7 @@ class MainApplication:
         )
         self.copyNameBtn.pack(side="left", padx=(0, 8))
 
+        # 編輯按鈕
         self.editBtn = tk.Button(
             action_bar, text="✏️ Edit", cursor="hand2",
             font=('Segoe UI', 10), bg=self.colors["surface"], fg=self.colors["text"],
@@ -314,6 +376,7 @@ class MainApplication:
         )
         self.editBtn.pack(side="left", padx=(0, 8))
 
+        # 刪除按鈕
         self.deleteBtn = tk.Button(
             action_bar, text="🗑️ Delete", cursor="hand2",
             font=('Segoe UI', 10), bg=self.colors["surface"], fg=self.colors["danger"],
@@ -322,7 +385,9 @@ class MainApplication:
         )
         self.deleteBtn.pack(side="right")
 
-        # 右鍵選單（Context Menu）
+        # -------------------------------------------------------------
+        # === 滑鼠右鍵快顯選單 (Context Menu) ===
+        # -------------------------------------------------------------
         self.contextMenu = tk.Menu(
             self.passwordsScreen, tearoff=0, bg=self.colors["surface"], fg=self.colors["text"],
             activebackground=self.colors["accent_dark"], activeforeground="white",
@@ -334,33 +399,39 @@ class MainApplication:
         self.contextMenu.add_command(label="✏️ Edit Password", command=self.editPassword)
         self.contextMenu.add_command(label="🗑️ Delete Password", command=lambda: self.deleterow(None))
 
-        # 滑鼠／鍵盤事件綁定
-        self.passwordsList.bind("<Double-1>", self.readNotes)
-        self.passwordsList.bind("<BackSpace>", self.deleterow)
-        self.passwordsList.bind("<Delete>", self.deleterow)
-        self.passwordsList.bind("<Button-3>", self.showContextMenu)
+        # -------------------------------------------------------------
+        # === 事件綁定 (Event Bindings) ===
+        # -------------------------------------------------------------
+        self.passwordsList.bind("<Double-1>", self.readNotes)          # 雙擊左鍵：檢視完整備註
+        self.passwordsList.bind("<BackSpace>", self.deleterow)         # Backspace 鍵：刪除所選項
+        self.passwordsList.bind("<Delete>", self.deleterow)            # Delete 鍵：刪除所選項
+        self.passwordsList.bind("<Button-3>", self.showContextMenu)    # 滑鼠右鍵：彈出選單
 
-        # 限制字數
+        # 限制字數監聽
         self.newNameList.trace("w", lambda *args: self.character_limit(self.newNameList))
         self.newPasswordList.trace("w", lambda *args: self.character_limit(self.newPasswordList))
 
+        # 監聽關閉視窗事件
         self.passwordsScreen.protocol("WM_DELETE_WINDOW", self.on_closing)
+        
+        # 載入並渲染資料表
         self.passwordTabler()
 
     def showContextMenu(self, event):
-        """點擊滑鼠右鍵彈出選單"""
+        """點擊滑鼠右鍵時，自動選取該列並彈出右鍵選單"""
         row_id = self.passwordsList.identify_row(event.y)
         if row_id:
             self.passwordsList.selection_set(row_id)
             self.contextMenu.post(event.x_root, event.y_root)
 
     def character_limit(self, entry_text):
-        """限制 StringVar 最長 40 字元"""
+        """限制 StringVar 字串長度最長為 40 字元"""
         value = entry_text.get()
         if len(value) > 40:
             entry_text.set(value[:40])
 
     def toggle_password_visibility(self, entry, button):
+        """切換密碼輸入框的顯示／隱藏狀態（明文 vs 星號 *）"""
         if entry.cget("show") == "*":
             entry.config(show="")
             button.config(text="Hide")
@@ -369,7 +440,7 @@ class MainApplication:
             button.config(text="Show")
 
     def copySelectedPassword(self):
-        """將所選密碼解密後複製至剪貼簿"""
+        """將所選密碼解密後複製至系統剪貼簿"""
         selection = self.passwordsList.selection()
         if not selection:
             messagebox.showwarning("Warning", "Please select a password to copy.")
@@ -389,7 +460,7 @@ class MainApplication:
             messagebox.showerror("Error", "The selected password cannot be decrypted.")
 
     def copySelectedName(self):
-        """將所選項目的名稱複製至剪貼簿"""
+        """將所選項目的名稱複製至系統剪貼簿"""
         selection = self.passwordsList.selection()
         if not selection:
             messagebox.showwarning("Warning", "Please select an entry to copy.")
@@ -401,7 +472,7 @@ class MainApplication:
         messagebox.showinfo("Copied", f"Name '{name}' copied to clipboard!")
 
     def readNotes(self, event):
-        """雙擊密碼列時彈出支援滾動的視窗顯示完整備註"""
+        """雙擊密碼列時，彈出支援捲動的視窗顯示完整備註內容"""
         selection = self.passwordsList.selection()
         if not selection:
             return
@@ -436,7 +507,7 @@ class MainApplication:
             text_widget.config(yscrollcommand=scroll.set)
 
             text_widget.insert("1.0", note_content)
-            text_widget.config(state="disabled")
+            text_widget.config(state="disabled")  # 設為唯讀
 
             text_widget.pack(side="left", fill="both", expand=True)
             scroll.pack(side="right", fill="y")
@@ -452,7 +523,7 @@ class MainApplication:
             notes_win.bind("<Escape>", lambda e: notes_win.destroy())
 
     def deleterow(self, event):
-        """按 Backspace 或 Delete 刪除所選密碼"""
+        """刪除所選取的密碼紀錄（需經使用者確認）"""
         row_selected = self.passwordsList.selection()
         if not row_selected:
             return
@@ -462,10 +533,10 @@ class MainApplication:
         answer = messagebox.askquestion("Delete Password", f"Are you sure you want to delete '{name}'?")
         if answer == "yes":
             db.deletePassword(self.user.get(), password_id)
-            self.passwordTabler()
+            self.passwordTabler()  # 重新載入列表
 
     def editPassword(self):
-        """編輯所選密碼的名稱、密碼與備註"""
+        """彈出編輯視窗，修改所選密碼的名稱、密碼與備註"""
         selection = self.passwordsList.selection()
         if not selection:
             messagebox.showwarning("Warning", "Select a password to edit")
@@ -484,6 +555,7 @@ class MainApplication:
         notes = db.readNotes(self.user.get(), password_id)
         current_notes = notes[0][0] if notes else ""
 
+        # 建立編輯彈跳視窗
         edit_win = tk.Toplevel(self.passwordsScreen)
         edit_win.title("Edit Password")
         edit_win.configure(bg=self.colors["background"])
@@ -492,20 +564,23 @@ class MainApplication:
         label_options = {"font": self.small_font, "bg": self.colors["background"], "fg": self.colors["muted"]}
         entry_options = {
             "font": ('Segoe UI', 12), "bg": self.colors["input"],
-            "fg": self.colors["input_text"], "relief": "flat", "bd": 0,
+            "fg": self.colors["input_text"], "relief": "flat", bd: 0,
         }
 
+        # 1. 編輯名稱
         tk.Label(edit_win, text="Name", **label_options).grid(row=0, column=0, sticky=tk.E, padx=(18, 10), pady=(18, 8))
         name_var = tk.StringVar(value=old_name)
         name_var.trace("w", lambda *args: self.character_limit(name_var))
         tk.Entry(edit_win, textvariable=name_var, **entry_options).grid(row=0, column=1, padx=(0, 18), ipady=5, pady=(18, 8), sticky="ew", columnspan=2)
 
+        # 2. 編輯密碼
         tk.Label(edit_win, text="Password", **label_options).grid(row=1, column=0, sticky=tk.E, padx=(18, 10), pady=8)
         pass_var = tk.StringVar(value=current_password)
         pass_var.trace("w", lambda *args: self.character_limit(pass_var))
         pass_entry = tk.Entry(edit_win, textvariable=pass_var, show="*", **entry_options)
         pass_entry.grid(row=1, column=1, padx=(0, 8), ipady=5, pady=8, sticky="ew")
 
+        # 顯示／隱藏與產生按鈕
         btn_box = tk.Frame(edit_win, bg=self.colors["background"])
         btn_box.grid(row=1, column=2, padx=(0, 18), pady=8)
 
@@ -525,6 +600,7 @@ class MainApplication:
         )
         gen_btn.pack(side="left")
 
+        # 3. 編輯備註
         tk.Label(edit_win, text="Notes", **label_options).grid(row=2, column=0, sticky=tk.N+tk.E, padx=(18, 10), pady=8)
         note_container = tk.Frame(edit_win, bg=self.colors["background"])
         note_container.grid(row=2, column=1, columnspan=2, padx=(0, 18), pady=8, sticky="ew")
@@ -537,7 +613,7 @@ class MainApplication:
         note_text.config(yscrollcommand=scroll.set)
 
         def save_edit():
-            """儲存編輯內容並重新整理列表"""
+            """儲存編輯內容並重新整理表格清單"""
             new_name = name_var.get().strip()
             new_pass = pass_var.get()
             new_notes = note_text.get("1.0", tk.END).strip()
@@ -552,6 +628,7 @@ class MainApplication:
             edit_win.destroy()
             self.passwordTabler()
 
+        # 儲存變更按鈕
         tk.Button(
             edit_win, text="Save Changes", width=20, height=2, cursor="hand2",
             font=('Segoe UI', 10, 'bold'), bg=self.colors["accent"], fg=self.colors["background"],
@@ -560,30 +637,37 @@ class MainApplication:
         ).grid(row=3, column=1, columnspan=2, pady=(8, 18))
 
     def filterPasswords(self):
-        """根據搜尋關鍵字即時過濾列表"""
+        """
+        根據搜尋關鍵字即時過濾並刷新 Treeview 表格內容。
+        支援對「名稱」與「備註」進行不分大小寫的子字串比對。
+        """
         query = self.searchQuery.get().lower().strip()
+        # 清空目前表格畫面
         self.passwordsList.delete(*self.passwordsList.get_children())
         for password_id, name, password, notes in self.tempList:
             notes_str = notes or ""
+            # 若輸入了搜尋詞，檢查名稱或備註是否匹配
             if query and (query not in name.lower() and query not in notes_str.lower()):
                 continue
             try:
+                # 測試能否成功解密（清單上以 ******** 遮蔽保護）
                 db.decryptPassword(password)
                 masked_pass = "********"
             except (InvalidToken, UnicodeDecodeError, TypeError):
                 masked_pass = "<unavailable>"
+            # 插入 Treeview 列（僅顯示備註的第一行）
             self.passwordsList.insert(
                 "", "end", iid=str(password_id), text=name,
                 values=(masked_pass, notes_str.partition('\n')[0])
             )
 
     def passwordTabler(self):
-        """從資料庫讀取該使用者密碼並填入 TreeView"""
+        """從資料庫讀取該登入使用者的所有密碼並更新快取與清單"""
         self.tempList = db.readPasswords(self.user.get())
         self.filterPasswords()
 
     def insertNewPassword(self):
-        """新增一組密碼到資料庫"""
+        """新增一筆密碼到資料庫"""
         name = self.newNameList.get().strip()
         password = self.newPasswordList.get()
         if not name or not password or password.isspace():
@@ -599,6 +683,7 @@ class MainApplication:
             messagebox.showwarning("Invalid password", str(error))
             return
 
+        # 清空表單欄位
         self.newNameList.set("")
         self.newPasswordList.set("")
         self.noteText.delete(1.0, tk.END)
@@ -606,13 +691,21 @@ class MainApplication:
         self.passwordTabler()
 
     def on_closing(self):
-        """關閉視窗前確認"""
+        """關閉視窗前的二次確認對話框"""
         if messagebox.askokcancel("Quit", "Do you want to quit?"):
             self.master.destroy()
 
 
+# ==============================================================================
+# 程式進入點 (Entry Point)
+# ==============================================================================
 if __name__ == "__main__":
+    # 1. 確保資料庫與表格已建立
     db.createDB()
+    # 2. 建立 Tkinter 根視窗
     root = tk.Tk()
+    # 3. 啟動主應用程式
     app = MainApplication(root)
+    # 4. 進入 Tkinter 事件監聽主迴圈
     root.mainloop()
+
