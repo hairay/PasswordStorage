@@ -10,12 +10,15 @@
 import os
 import sqlite3
 import tempfile
+import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet, InvalidToken
 import db
+import main
+
 
 
 class TestDatabase(unittest.TestCase):
@@ -152,15 +155,17 @@ class TestDatabase(unittest.TestCase):
             loaded = db._load_key()
             self.assertEqual(loaded, env_key)
 
-        # 情境 B：無環境變數，從檔案讀取
-        with patch.dict(os.environ, {}, clear=True):
+        # 情境 B：無環境變數，從檔案讀取（僅移除特定變數，不清空其他系統環境變數）
+        with patch.dict(os.environ):
+            os.environ.pop("PASSWORD_STORAGE_KEY", None)
             loaded = db._load_key()
             self.assertEqual(loaded, file_key)
 
         # 情境 C：檔案與環境變數皆無，自動生成並寫入檔案
         if self.key_file.exists():
             self.key_file.unlink()
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ):
+            os.environ.pop("PASSWORD_STORAGE_KEY", None)
             loaded = db._load_key()
             self.assertTrue(self.key_file.exists())
             self.assertEqual(self.key_file.read_bytes().strip(), loaded)
@@ -169,6 +174,25 @@ class TestDatabase(unittest.TestCase):
         with patch.dict(os.environ, {"PASSWORD_STORAGE_KEY": "invalid_key_string"}):
             with self.assertRaises(RuntimeError):
                 db._load_key()
+
+    def test_generate_strong_password_validation(self):
+        """測試密碼產生器長度下限驗證與預設生成格式"""
+        import main
+        # 長度小於 4 時應引發 ValueError
+        with self.assertRaises(ValueError):
+            main.generate_strong_password(length=3)
+        with self.assertRaises(ValueError):
+            main.generate_strong_password(length=0)
+        with self.assertRaises(ValueError):
+            main.generate_strong_password(length=-5)
+
+        # 正常長度生成驗證
+        pwd = main.generate_strong_password(length=16)
+        self.assertEqual(len(pwd), 16)
+        self.assertTrue(any(c.islower() for c in pwd))
+        self.assertTrue(any(c.isupper() for c in pwd))
+        self.assertTrue(any(c.isdigit() for c in pwd))
+        self.assertTrue(any(c in "!@#$%^&*()-_=+" for c in pwd))
 
     def test_invalid_token_and_decryption_error(self):
         """
@@ -230,6 +254,84 @@ class TestDatabase(unittest.TestCase):
         # 4. 輸入錯誤密碼應被拒絕
         wrong_login_result = db.loginUser(user, "WrongPassword!")
         self.assertEqual(wrong_login_result, "no")
+
+
+class TestGUI(unittest.TestCase):
+    """Tkinter 圖形介面建構與彈跳視窗生命週期測試案例"""
+
+    def setUp(self):
+        """準備測試環境：臨時資料庫與隱藏的 Tkinter 視窗實例"""
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_file = os.path.join(self.temp_dir.name, "TestPasswordsDB")
+        self.key_file = Path(os.path.join(self.temp_dir.name, "TestPasswordsDB.key"))
+
+        self.patcher_db = patch.object(db, "DB_PATH", self.db_file)
+        self.patcher_key = patch.object(db, "KEY_PATH", self.key_file)
+        self.patcher_db.start()
+        self.patcher_key.start()
+        db.createDB()
+
+        # 建立隱藏的 Tkinter 根視窗（避免彈出干擾）
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.app = main.MainApplication(self.root)
+
+    def tearDown(self):
+        """清理視窗與臨時測試環境"""
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+        self.patcher_db.stop()
+        self.patcher_key.stop()
+        self.temp_dir.cleanup()
+
+    def test_edit_password_window_construction(self):
+        """測試 editPassword 編輯視窗建構、字典選項、資料填入流程正常且無 NameError / TypeError"""
+        user = "alice"
+        master_pass = "Password123!"
+        db.createUser(user, master_pass)
+        db.insertPasswordData(user, "GitHub", "token_xyz", "My secret token")
+
+        # 模擬使用者登入並開啟保險庫主視窗
+        self.app.user.set(user)
+        self.app.passwordStorageWindow()
+
+        # 選取密碼列表中的項目
+        items = self.app.passwordsList.get_children()
+        self.assertEqual(len(items), 1)
+        self.app.passwordsList.selection_set(items[0])
+
+        # 呼叫 editPassword()，驗證是否能正常建構編輯視窗（防範如 unquoted key 或 UI 語法錯誤）
+        self.app.editPassword()
+
+        # 驗證是否成功建立了編輯子視窗 (Toplevel)
+        top_levels = [child for child in self.app.passwordsScreen.winfo_children() if isinstance(child, tk.Toplevel)]
+        self.assertTrue(len(top_levels) > 0)
+        edit_win = top_levels[-1]
+        self.assertEqual(edit_win.title(), "Edit Password")
+
+    def test_read_notes_window_construction(self):
+        """測試 readNotes 備註彈跳視窗建構與唯讀文字框初始化流程正常"""
+        user = "bob"
+        master_pass = "Password123!"
+        db.createUser(user, master_pass)
+        db.insertPasswordData(user, "Google", "pass123", "Important backup notes")
+
+        self.app.user.set(user)
+        self.app.passwordStorageWindow()
+
+        items = self.app.passwordsList.get_children()
+        self.assertEqual(len(items), 1)
+        self.app.passwordsList.selection_set(items[0])
+
+        # 呼叫 readNotes (傳入 None 作為 event)
+        self.app.readNotes(None)
+
+        top_levels = [child for child in self.app.passwordsScreen.winfo_children() if isinstance(child, tk.Toplevel)]
+        self.assertTrue(len(top_levels) > 0)
+        notes_win = top_levels[-1]
+        self.assertEqual(notes_win.title(), "Notes - Google")
 
 
 if __name__ == "__main__":

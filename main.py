@@ -21,9 +21,12 @@ import db
 def generate_strong_password(length=16):
     """
     產生包含大小寫字母、數字及特殊符號的密碼學安全隨機強密碼。
-    :param length: 密碼字元長度（預設為 16）
+    :param length: 密碼字元長度（預設為 16，至少需 4 字元以容納 4 種字元集合）
     :return: 符合安全性條件的強密碼字串
     """
+    if length < 4:
+        raise ValueError("Password length must be at least 4 characters")
+
     # 定義所有可用字元集（英文字母大小寫 + 數字 + 特殊符號）
     chars = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
     while True:
@@ -70,6 +73,7 @@ class MainApplication:
         # Tkinter 響應式字串變數（用於綁定輸入框內容）
         self.user = tk.StringVar()
         self.password = tk.StringVar()
+        self._clipboard_timer = None  # 剪貼簿自動清除排程計時器 ID
 
         # --- 2. 視窗基礎屬性設定 ---
         self.master = master
@@ -440,13 +444,18 @@ class MainApplication:
             button.config(text="Show")
 
     def copySelectedPassword(self):
-        """將所選密碼解密後複製至系統剪貼簿"""
+        """將所選密碼解密後複製至系統剪貼簿，並在 30 秒後自動清除剪貼簿內容"""
         selection = self.passwordsList.selection()
         if not selection:
             messagebox.showwarning("Warning", "Please select a password to copy.")
             return
         password_id = int(selection[0])
-        encrypted_password = db.readPassword(self.user.get(), password_id)
+        try:
+            encrypted_password = db.readPassword(self.user.get(), password_id)
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
+            return
+
         if encrypted_password is None:
             messagebox.showerror("Error", "The selected password no longer exists.")
             return
@@ -455,7 +464,22 @@ class MainApplication:
             self.master.clipboard_clear()
             self.master.clipboard_append(decrypted)
             self.master.update()
-            messagebox.showinfo("Copied", "Password copied to clipboard successfully!")
+
+            # 若先前已有剪貼簿清除排程，先取消舊排程
+            if self._clipboard_timer is not None:
+                self.master.after_cancel(self._clipboard_timer)
+
+            # 定義 30 秒後自動清除剪貼簿（若剪貼簿內容仍是此密碼才清除，避免誤清使用者後續複製的其他資料）
+            def _auto_clear(target_pwd=decrypted):
+                try:
+                    if self.master.clipboard_get() == target_pwd:
+                        self.master.clipboard_clear()
+                except tk.TclError:
+                    pass  # 剪貼簿為空或讀取異常時忽略
+                self._clipboard_timer = None
+
+            self._clipboard_timer = self.master.after(30000, _auto_clear)
+            messagebox.showinfo("Copied", "Password copied to clipboard!\n(It will be automatically cleared in 30 seconds)")
         except (InvalidToken, UnicodeDecodeError):
             messagebox.showerror("Error", "The selected password cannot be decrypted.")
 
@@ -478,7 +502,11 @@ class MainApplication:
             return
         password_id = int(selection[0])
         name = self.passwordsList.item(selection[0], "text")
-        notes = db.readNotes(self.user.get(), password_id)
+        try:
+            notes = db.readNotes(self.user.get(), password_id)
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
+            return
 
         if notes:
             note_content = notes[0][0] if notes[0][0] else "(No notes recorded)"
@@ -532,7 +560,11 @@ class MainApplication:
 
         answer = messagebox.askquestion("Delete Password", f"Are you sure you want to delete '{name}'?")
         if answer == "yes":
-            db.deletePassword(self.user.get(), password_id)
+            try:
+                db.deletePassword(self.user.get(), password_id)
+            except sqlite3.Error as error:
+                messagebox.showerror("Database error", str(error))
+                return
             self.passwordTabler()  # 重新載入列表
 
     def editPassword(self):
@@ -543,7 +575,13 @@ class MainApplication:
             return
         password_id = int(selection[0])
         old_name = self.passwordsList.item(selection[0], "text")
-        encrypted_password = db.readPassword(self.user.get(), password_id)
+        try:
+            encrypted_password = db.readPassword(self.user.get(), password_id)
+            notes = db.readNotes(self.user.get(), password_id)
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
+            return
+
         if encrypted_password is None:
             messagebox.showerror("Password unavailable", "The selected password no longer exists.")
             return
@@ -552,7 +590,6 @@ class MainApplication:
         except (InvalidToken, UnicodeDecodeError):
             messagebox.showerror("Password unavailable", "The selected password cannot be decrypted.")
             return
-        notes = db.readNotes(self.user.get(), password_id)
         current_notes = notes[0][0] if notes else ""
 
         # 建立編輯彈跳視窗
@@ -625,6 +662,9 @@ class MainApplication:
             except ValueError as error:
                 messagebox.showwarning("Invalid password", str(error))
                 return
+            except sqlite3.Error as error:
+                messagebox.showerror("Database error", str(error))
+                return
             edit_win.destroy()
             self.passwordTabler()
 
@@ -663,7 +703,11 @@ class MainApplication:
 
     def passwordTabler(self):
         """從資料庫讀取該登入使用者的所有密碼並更新快取與清單"""
-        self.tempList = db.readPasswords(self.user.get())
+        try:
+            self.tempList = db.readPasswords(self.user.get())
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
+            return
         self.filterPasswords()
 
     def insertNewPassword(self):
@@ -681,6 +725,9 @@ class MainApplication:
             )
         except ValueError as error:
             messagebox.showwarning("Invalid password", str(error))
+            return
+        except sqlite3.Error as error:
+            messagebox.showerror("Database error", str(error))
             return
 
         # 清空表單欄位
@@ -708,4 +755,5 @@ if __name__ == "__main__":
     app = MainApplication(root)
     # 4. 進入 Tkinter 事件監聽主迴圈
     root.mainloop()
+
 

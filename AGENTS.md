@@ -23,11 +23,11 @@ only `cryptography` is listed in `requirements.txt`.
 
 ## Important Constraints
 
-- The Fernet key is a module-level hardcoded value in `db.py`; changing it
-  makes existing encrypted data unreadable. Treat it as sensitive and do not
-  publish or expose it in new output.
+- The Fernet key is loaded from `PasswordsDB.key` or the `PASSWORD_STORAGE_KEY`
+  environment variable; losing or changing it makes existing encrypted data
+  unreadable. Treat it as sensitive and do not publish or expose it in new output.
 - Login intentionally offers to create a user when the username is absent.
 - Name and password StringVars are truncated to 40 characters in the GUI.
-- There is no test suite, CI, linter, formatter, or typechecker configured;
-  after changes, run the application with `python main.py` when GUI
-  verification is possible.
+- Unit tests are located in `test_db.py` (`python test_db.py`); after changes,
+  run the test suite and run `python main.py` when GUI verification is possible.
+
