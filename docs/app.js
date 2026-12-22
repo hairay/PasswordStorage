@@ -292,8 +292,9 @@ function renderTable() {
 function buildRow(entry) {
   const row = document.createElement("tr");
 
-  // Name 欄
+  // Name 欄（單行顯示、超長截斷；完整內容可由編輯彈窗查看）
   const nameCell = document.createElement("td");
+  nameCell.className = "cell-name";
   nameCell.textContent = entry.name;
   row.appendChild(nameCell);
 
@@ -302,19 +303,20 @@ function buildRow(entry) {
   passwordCell.textContent = entry.password;
   row.appendChild(passwordCell);
 
-  // Notes 欄（只顯示第一行，與桌面版一致）
+  // Notes 欄（只顯示第一行、超長截斷，與桌面版一致；完整內容由雙擊備註彈窗查看）
   const notesCell = document.createElement("td");
+  notesCell.className = "cell-notes";
   notesCell.textContent = (entry.notes || "").split("\n")[0];
   row.appendChild(notesCell);
 
-  // 操作欄
+  // 操作欄（緊湊圖示按鈕；title 與 aria-label 提供游標提示與無障礙支援）
   const actionsCell = document.createElement("td");
   actionsCell.className = "actions-cell";
-  actionsCell.appendChild(actionButton("👁 Reveal", () => revealPassword(entry, passwordCell)));
-  actionsCell.appendChild(actionButton("📋 Copy Password", () => copyPassword(entry)));
-  actionsCell.appendChild(actionButton("📋 Copy Name", () => copyName(entry)));
-  actionsCell.appendChild(actionButton("✏️ Edit", () => openEditDialog(entry)));
-  const deleteButton = actionButton("🗑 Delete", () => deleteEntry(entry));
+  actionsCell.appendChild(actionButton("👁", () => revealPassword(entry, passwordCell), "Reveal password"));
+  actionsCell.appendChild(actionButton("🔑", () => copyPassword(entry), "Copy password"));
+  actionsCell.appendChild(actionButton("🏷", () => copyName(entry), "Copy name"));
+  actionsCell.appendChild(actionButton("✏️", () => openEditDialog(entry), "Edit"));
+  const deleteButton = actionButton("🗑", () => deleteEntry(entry), "Delete");
   deleteButton.className = "danger";
   actionsCell.appendChild(deleteButton);
   const wrapperCell = document.createElement("td");
@@ -332,10 +334,13 @@ function buildRow(entry) {
   return row;
 }
 
-function actionButton(label, onClick) {
+/** 建立操作按鈕（緊湊圖示；title 同時作為 aria-label，提供無障礙與游標提示） */
+function actionButton(icon, onClick, title) {
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = label;
+  button.textContent = icon;
+  button.title = title;
+  button.setAttribute("aria-label", title);
   button.addEventListener("click", onClick);
   return button;
 }

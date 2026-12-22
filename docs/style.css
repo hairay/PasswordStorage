@@ -257,17 +257,33 @@ button.danger:hover {
 }
 
 .password-table th {
-  padding: 10px 12px;
+  padding: 7px 10px;
   font-size: 13px;
   text-align: left;
   background-color: var(--surface-light);
 }
 
 .password-table td {
-  padding: 10px 12px;
+  padding: 7px 10px;
   border-top: 1px solid var(--surface-light);
-  vertical-align: top;
+  vertical-align: middle;
   word-break: break-word;
+}
+
+/* Name／Notes 欄：單行顯示、超長以刪節號截斷
+   （完整內容仍可由雙擊備註彈窗／編輯彈窗查看，行為不變） */
+.cell-name {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-notes {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .password-table tbody tr:hover {
@@ -280,19 +296,18 @@ button.danger:hover {
   text-align: center;
 }
 
-.actions-col {
-  width: 1%;
-}
-
+/* 操作欄：自然寬度（不強制壓縮），由圖示按鈕寬度決定 */
 .actions-cell {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* 單行列：圖示按鈕一律不換行 */
   gap: 4px;
 }
 
 .actions-cell button {
-  padding: 4px 8px;
-  font-size: 12px;
+  padding: 3px 7px;
+  font-size: 14px;
+  min-width: 34px;
+  text-align: center;
   background-color: var(--surface);
   color: var(--text);
 }
