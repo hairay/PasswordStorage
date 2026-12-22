@@ -3,3 +3,4 @@ __pycache__/
 PasswordsDB
 PasswordsDB-*
 PasswordsDB.key
+PasswordsDB.secret

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- CSP：僅允許同源腳本與樣式（前端無 inline script/style），防範 XSS 載入外部程式碼 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <!-- 頁面標題與樣式（深色 Slate 主題，與桌面版一致） -->
+  <title>Password Storage</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- ==================== 登入檢視 ==================== -->
+  <main id="login-view" class="login-view" hidden>
+    <h1 class="login-title">Password Storage</h1>
+    <p class="login-subtitle">Secure local vault</p>
+    <form id="login-form" class="login-card" novalidate>
+      <label class="field-label" for="login-username">Username</label>
+      <input class="text-input" id="login-username" name="username" maxlength="40" autocomplete="username" autofocus>
+
+      <label class="field-label" for="login-password">Password</label>
+      <input class="text-input" id="login-password" name="password" type="password" maxlength="40" autocomplete="current-password">
+
+      <button class="primary-button wide" id="login-button" type="submit">Sign in</button>
+      <p class="message" id="login-message" role="alert"></p>
+    </form>
+  </main>
+
+  <!-- ==================== 保險庫檢視 ==================== -->
+  <main id="vault-view" class="vault-view" hidden>
+    <header class="vault-header">
+      <h1 class="vault-title">Your Passwords</h1>
+      <div class="user-area">
+        <span class="muted" id="current-user"></span>
+        <button class="small-button" id="logout-button" type="button">Log out</button>
+      </div>
+    </header>
+
+    <!-- 操作結果訊息（成功／錯誤提示） -->
+    <p class="message" id="vault-message" role="status"></p>
+
+    <!-- 新增密碼表單 -->
+    <section class="card">
+      <h2>Add New Password</h2>
+      <form id="add-form" novalidate>
+        <label class="field-label" for="add-name">Name</label>
+        <input class="text-input" id="add-name" maxlength="40">
+
+        <label class="field-label" for="add-password">Password</label>
+        <div class="input-row">
+          <input class="text-input" id="add-password" type="password" maxlength="40">
+          <button class="ghost-button" id="add-toggle" type="button">Show</button>
+          <button class="ghost-button" id="add-generate" type="button">⚡ Generate</button>
+        </div>
+
+        <label class="field-label" for="add-notes">Notes</label>
+        <textarea class="text-input notes-input" id="add-notes" maxlength="2000" rows="3"></textarea>
+
+        <button class="primary-button wide" id="add-save" type="submit">Save New Password</button>
+      </form>
+    </section>
+
+    <!-- 密碼列表與即時搜尋 -->
+    <section class="list-section">
+      <div class="list-header">
+        <h2>Passwords List</h2>
+        <label class="search-box" for="search-input">🔍 Search:
+          <input class="text-input compact" id="search-input" type="search">
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table class="password-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Password</th>
+              <th>Notes</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="password-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 編輯密碼彈窗 ==================== -->
+  <dialog id="edit-dialog" class="dialog">
+    <form id="edit-form" novalidate>
+      <h2>Edit Password</h2>
+
+      <label class="field-label" for="edit-name">Name</label>
+      <input class="text-input" id="edit-name" maxlength="40">
+
+      <label class="field-label" for="edit-password">Password</label>
+      <div class="input-row">
+        <input class="text-input" id="edit-password" type="password" maxlength="40">
+        <button class="ghost-button" id="edit-toggle" type="button">Show</button>
+        <button class="ghost-button" id="edit-generate" type="button">⚡ Gen</button>
+      </div>
+
+      <label class="field-label" for="edit-notes">Notes</label>
+      <textarea class="text-input notes-input" id="edit-notes" maxlength="2000" rows="4"></textarea>
+
+      <div class="dialog-actions">
+        <button class="small-button" id="edit-cancel" type="button">Cancel</button>
+        <button class="primary-button" id="edit-save" type="submit">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== 完整備註彈窗（唯讀） ==================== -->
+  <dialog id="notes-dialog" class="dialog">
+    <h2 id="notes-dialog-title"></h2>
+    <pre id="notes-dialog-content" class="notes-content"></pre>
+    <div class="dialog-actions">
+      <button class="primary-button" id="notes-dialog-close" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

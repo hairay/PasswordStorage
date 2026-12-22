@@ -1,0 +1,334 @@
+@charset "UTF-8";
+/* ==============================================================================
+   樣式表：Password Storage 網頁版
+   色碼與桌面版 main.py 的 colors dict 一致（深色 Slate 風格）
+   ============================================================================== */
+
+:root {
+  --background: #0f172a;      /* 主背景深藍灰 */
+  --surface: #1e293b;         /* 卡片/面板背景 */
+  --surface-light: #334155;   /* 淺色次級表面 */
+  --text: #f8fafc;            /* 主要文字顏色（亮白） */
+  --muted: #94a3b8;           /* 次要/提示文字（淺灰藍） */
+  --accent: #38bdf8;          /* 強調主色（天空藍） */
+  --accent-dark: #0284c7;     /* 強調色按下時深色 */
+  --input: #f8fafc;           /* 輸入框背景色 */
+  --input-text: #0f172a;      /* 輸入框文字色 */
+  --danger: #ef4444;          /* 危險操作顏色（紅色） */
+  --danger-dark: #dc2626;     /* 危險操作深紅 */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
+  font-size: 15px;
+  background-color: var(--background);
+  color: var(--text);
+}
+
+h1, h2 {
+  margin: 0;
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---------- 共用元件：標籤與輸入框 ---------- */
+.field-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.text-input {
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  background-color: var(--input);
+  color: var(--input-text);
+  border: none;
+  border-radius: 6px;
+}
+
+.text-input:focus {
+  outline: 2px solid var(--accent);
+}
+
+.text-input.compact {
+  width: 200px;
+  padding: 6px 10px;
+}
+
+.notes-input {
+  resize: vertical;
+}
+
+.input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------- 按鈕 ---------- */
+button {
+  font: inherit;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.primary-button {
+  padding: 10px 18px;
+  font-weight: 700;
+  background-color: var(--accent);
+  color: var(--background);
+}
+
+.primary-button:hover {
+  background-color: var(--accent-dark);
+  color: #ffffff;
+}
+
+.primary-button.wide {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.ghost-button {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  background-color: var(--surface-light);
+  color: var(--accent);
+}
+
+.ghost-button:hover {
+  background-color: var(--accent-dark);
+  color: #ffffff;
+}
+
+.small-button {
+  padding: 8px 14px;
+  font-size: 13px;
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.small-button:hover {
+  background-color: var(--accent-dark);
+  color: #ffffff;
+}
+
+button.danger {
+  background-color: var(--surface-light);
+  color: var(--danger);
+}
+
+button.danger:hover {
+  background-color: var(--danger-dark);
+  color: #ffffff;
+}
+
+/* ---------- 提示訊息 ---------- */
+.message {
+  min-height: 1.3em;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---------- 登入檢視：置中排版 ---------- */
+.login-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.login-title {
+  font-size: 32px;
+}
+
+.login-subtitle {
+  margin: 8px 0 28px;
+  color: var(--muted);
+}
+
+.login-card {
+  width: min(360px, 92vw);
+  padding: 24px;
+  background-color: var(--background);
+}
+
+.login-card .primary-button {
+  margin-top: 24px;
+}
+
+/* ---------- 保險庫檢視 ---------- */
+.vault-view {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.vault-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.vault-title {
+  font-size: 24px;
+}
+
+.user-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card {
+  padding: 20px 24px;
+  background-color: var(--surface);
+  border-radius: 10px;
+}
+
+.card h2 {
+  margin-bottom: 4px;
+  font-size: 20px;
+}
+
+/* ---------- 密碼列表 ---------- */
+.list-section {
+  margin-top: 24px;
+}
+
+.list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.list-header h2 {
+  font-size: 20px;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.table-wrap {
+  overflow-x: auto;
+  background-color: var(--surface);
+  border-radius: 10px;
+}
+
+.password-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.password-table th {
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: left;
+  background-color: var(--surface-light);
+}
+
+.password-table td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--surface-light);
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.password-table tbody tr:hover {
+  background-color: var(--surface-light);
+}
+
+.password-table .empty-row td {
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.actions-col {
+  width: 1%;
+}
+
+.actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.actions-cell button {
+  padding: 4px 8px;
+  font-size: 12px;
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.actions-cell button:hover {
+  background-color: var(--accent-dark);
+  color: #ffffff;
+}
+
+/* ---------- 彈窗（<dialog>） ---------- */
+.dialog {
+  width: min(520px, 92vw);
+  padding: 24px;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--surface-light);
+  border-radius: 10px;
+}
+
+.dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.7);
+}
+
+.dialog h2 {
+  margin-bottom: 8px;
+  font-size: 20px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.notes-content {
+  max-height: 300px;
+  margin: 8px 0 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: inherit;
+  font-size: 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background-color: var(--surface-light);
+  border-radius: 6px;
+}
