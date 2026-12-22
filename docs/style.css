@@ -18,6 +18,13 @@
   --danger-dark: #dc2626;     /* 危險操作深紅 */
 }
 
+/* 防護規則：CSS 的 display 設定（如 .login-view 的 flex）會覆蓋 HTML hidden
+   屬性的 display:none（author 樣式優先於 UA 樣式），導致檢視切換失效。
+   此全域規則確保任何元素的 hidden 屬性一律真正隱藏。 */
+[hidden] {
+  display: none !important;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -201,6 +208,7 @@ button.danger:hover {
 }
 
 .card {
+  margin-top: 24px; /* 位於密碼清單下方，保持區塊間視覺節奏 */
   padding: 20px 24px;
   background-color: var(--surface);
   border-radius: 10px;

@@ -182,6 +182,8 @@ async function handleLogin(event) {
     currentUser = result.data.username || username;
     $("login-password").value = "";
     showVaultView();
+    // 過渡訊息：確認登入成功（5 秒後自動消失；init 自動登入不顯示，避免每次開頁面都跳）
+    showVaultMessage(`Signed in as ${currentUser}`);
     await loadEntries();
     return;
   }
@@ -219,6 +221,8 @@ async function registerAndEnter(username, password) {
     currentUser = result.data.username || username;
     $("login-password").value = "";
     showVaultView();
+    // 過渡訊息：確認帳號建立並登入成功（5 秒後自動消失）
+    showVaultMessage(`Signed in as ${currentUser}`);
     await loadEntries();
     return;
   }
