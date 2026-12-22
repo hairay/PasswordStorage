@@ -24,12 +24,18 @@ Two usage modes:
   `python server.py --host <host> --port <port>`).
 - **B. GitHub Pages 前端 + 本地 API**：push the repo, then repo Settings →
   Pages → *Deploy from a branch* → `master`/`main` **+ `/docs` folder** →
-  Save. Start the local API with the Pages origin whitelisted:
-  `python server.py --cors-origin https://<account>.github.io`. `--cors-origin`
-  is repeatable and merges with the `PASSWORD_STORAGE_ALLOWED_ORIGINS`
-  environment variable (comma-separated). The origin is **scheme://host only
-  (no path)** — a `/repo/` subpath is the same origin. **CORS allows nothing
-  cross-origin by default**; it must be configured explicitly.
+  Save. Start the local API with plain `python server.py` — it auto-derives
+  the Pages origin `https://<account>.github.io` from the repo's `origin`
+  remote at startup (anchor-regex parsing: github.com HTTPS/SSH forms only,
+  account `[A-Za-z0-9-]+`; non-GitHub or lookalike hosts are ignored,
+  fail-closed). Allow-list merge order: CLI `--cors-origin` (repeatable) +
+  env `PASSWORD_STORAGE_ALLOWED_ORIGINS` (comma-separated) + auto-detected
+  origin; entries are deduplicated after normalization. A **custom domain**
+  (or non-GitHub remote) still requires explicit `--cors-origin`/env.
+  Remotes in `ssh://` URL form are not auto-detected (only HTTPS and
+  `git@github.com:` SCP forms) — use `--cors-origin` for those.
+  The origin is **scheme://host only (no path)** — a `/repo/` subpath is the
+  same origin.
 - `server.py` owns the Flask app (`create_app(secret_key=None,
   allowed_origins=None)` factory) and the JSON API; `docs/` holds the plain
   HTML/CSS/JS frontend as a **single source** shared by local serving and

@@ -22,8 +22,10 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sqlite3
+import subprocess
 import threading
 import time
 from functools import wraps
@@ -279,6 +281,57 @@ def _normalize_origin(value):
     elif scheme == "http" and host.endswith(":80"):
         host = host[: -len(":80")]
     return f"{scheme}://{host}"
+
+
+# ==============================================================================
+# GitHub Pages origin 自動推導：自本倉庫 origin remote 推導使用者的 Pages 網域
+# ==============================================================================
+def _pages_origins_from_git():
+    """
+    自本倉庫的 origin remote URL 推導 GitHub Pages origin（https://<account>.github.io）。
+
+    安全考量：
+    - 來源為本機 git 設定（與 PasswordsDB／金鑰同一信任層級），放行對象為使用者
+      自己帳號的 Pages 網域，屬便利性預設；CLI --cors-origin 與環境變數
+      PASSWORD_STORAGE_ALLOWED_ORIGINS 仍可覆蓋補充。
+    - remote URL 以「錨定」regex 嚴格解析：host 精確比對（github.com，大小寫
+      不敏感）、帳號限 [A-Za-z0-9-]+，防範 github.com.evil.com、
+      github.com@evil.com、git@evil.com: 等混淆 host（一律不匹配）。
+    - 任何例外（git 不存在／無 origin remote／逾時）或解析失敗一律回傳空清單，
+      維持 fail-closed，不拋出。
+    - 僅在 __main__ 啟動流程呼叫；import 本模組不會執行 git。
+    """
+    repo_dir = Path(__file__).resolve().parent  # 與 cwd 無關，一律以本檔所在目錄為準
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo_dir), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []  # git 不存在／無 origin remote／逾時：維持 fail-closed
+
+    remote_url = result.stdout.strip()
+    # 形式一：https://github.com/<account>/<repo>[.git][/]
+    match = re.match(
+        r"^https://github\.com/(?P<account>[A-Za-z0-9-]+)/[^/\s]+?(?:\.git)?/?$",
+        remote_url,
+        re.IGNORECASE,
+    )
+    if match is None:
+        # 形式二：git@github.com:<account>/<repo>[.git]
+        match = re.match(
+            r"^git@github\.com:(?P<account>[A-Za-z0-9-]+)/[^/\s]+?(?:\.git)?/?$",
+            remote_url,
+            re.IGNORECASE,
+        )
+    if match is None:
+        return []  # 非 GitHub remote（如 GitLab）或混淆 host
+
+    origin = _normalize_origin(f"https://{match.group('account').lower()}.github.io")
+    return [origin] if origin else []
 
 
 def create_app(secret_key=None, allowed_origins=None):
@@ -604,13 +657,21 @@ if __name__ == "__main__":
         print("remote access, put this app behind a reverse proxy with TLS instead.")
         print("=" * 74)
 
-    # CORS 允許清單：CLI 參數與環境變數（逗號分隔）合併
+    # CORS 允許清單：CLI 參數與環境變數（逗號分隔）合併，再自動推導 git remote 的
+    # GitHub Pages origin（重複條目由 create_app 的正規化流程去重）
     env_origins = [
         item.strip()
         for item in os.environ.get("PASSWORD_STORAGE_ALLOWED_ORIGINS", "").split(",")
         if item.strip()
     ]
-    merged_origins = list(args.cors_origin or []) + env_origins
+    auto_origins = _pages_origins_from_git()
+    if auto_origins:
+        # 英文輸出，避免 Windows codepage（cp950）編碼問題
+        print(
+            "Auto-detected GitHub Pages origin from git remote: "
+            + ", ".join(auto_origins)
+        )
+    merged_origins = list(args.cors_origin or []) + env_origins + auto_origins
 
     # 確保資料庫與資料表已建立（import 本模組時不會執行到這裡）
     db.createDB()

@@ -11,13 +11,15 @@
 # ==============================================================================
 
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import db
-from server import _derive_token_key, _issue_token, create_app
+import server
+from server import _derive_token_key, _issue_token, _pages_origins_from_git, create_app
 
 # 所有寫入型請求（POST/PUT/DELETE）都必須帶此標頭（CSRF 縱深防禦）
 CSRF_HEADERS = {"X-Requested-With": "XMLHttpRequest"}
@@ -600,6 +602,70 @@ class TestCors(IsolatedDbTestCase):
         response = self.client.get("/api/session", headers={"Origin": "https://evil.example"})
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+
+class TestPagesOriginsFromGit(unittest.TestCase):
+    """自 git remote 自動推導 GitHub Pages origin 的測試（mock subprocess，不真的呼叫 git）"""
+
+    def _patch_run(self, stdout):
+        """mock subprocess.run 回傳指定 stdout 的 CompletedProcess 行為。"""
+        return patch("server.subprocess.run", return_value=MagicMock(stdout=stdout))
+
+    def test_supported_remote_urls(self):
+        """支援的 remote URL 形式 → 推導出帳號的 Pages origin（帳號小寫化）"""
+        cases = {
+            "https://github.com/hairay/PasswordStorage": "https://hairay.github.io",
+            "https://github.com/hairay/PasswordStorage.git": "https://hairay.github.io",
+            "git@github.com:hairay/PasswordStorage.git": "https://hairay.github.io",
+            "https://GITHUB.COM/hairay/x": "https://hairay.github.io",  # host 大小寫不敏感、帳號小寫化
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                with self._patch_run(url + "\n") as mock_run:
+                    self.assertEqual(_pages_origins_from_git(), [expected])
+            # 呼叫參數驗證：以 -C 指定 server.py 所在目錄（與 cwd 無關）、timeout 5 秒
+            args = mock_run.call_args.args[0]
+            self.assertEqual(args[0], "git")
+            self.assertEqual(args[1], "-C")
+            self.assertEqual(Path(args[2]).resolve(), Path(server.__file__).resolve().parent)
+            self.assertEqual(args[3:], ["remote", "get-url", "origin"])
+            self.assertEqual(mock_run.call_args.kwargs.get("timeout"), 5)
+            self.assertTrue(mock_run.call_args.kwargs.get("check"))
+            self.assertTrue(mock_run.call_args.kwargs.get("capture_output"))
+
+    def test_unsupported_remote_urls_fail_closed(self):
+        """非 GitHub remote、混淆 host、userinfo、ssh:// 形式 → 一律空清單"""
+        cases = (
+            "https://gitlab.com/hairay/x",
+            "https://github.com.evil.com/hairay/x",
+            "https://github.com@evil.com/hairay/x",
+            "git@evil.com:hairay/x",
+            # userinfo（evil.com@github.com）但 host 看似合法——保守拒絕
+            "https://evil.com@github.com/hairay/x",
+            # host 含第二個 @（github.com@evil.com）——不匹配
+            "git@github.com@evil.com:hairay/x",
+            # ssh:// URL 形式——不支援自動偵測（僅 HTTPS 與 git@ SCP 形式）
+            "ssh://git@github.com/hairay/x",
+        )
+        for url in cases:
+            with self.subTest(url=url):
+                with self._patch_run(url):
+                    self.assertEqual(_pages_origins_from_git(), [])
+
+    def test_subprocess_failures_fail_closed(self):
+        """git 不存在／逾時／非零結束 → 例外被吞掉，回空清單（不拋出）"""
+        with patch("server.subprocess.run", side_effect=OSError("git not found")):
+            self.assertEqual(_pages_origins_from_git(), [])
+        with patch(
+            "server.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(cmd="git", timeout=5),
+        ):
+            self.assertEqual(_pages_origins_from_git(), [])
+        with patch(
+            "server.subprocess.run",
+            side_effect=subprocess.CalledProcessError(returncode=128, cmd="git"),
+        ):
+            self.assertEqual(_pages_origins_from_git(), [])
 
 
 if __name__ == "__main__":

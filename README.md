@@ -64,19 +64,31 @@ database; losing it only invalidates issued tokens.
 1. Push this repo to GitHub (the frontend lives in `docs/`).
 2. Repo **Settings → Pages** → *Deploy from a branch* → pick `master` (or
    `main`) **+ `/docs` folder** → **Save** → wait for the build to finish.
-3. Start the local API with your Pages origin whitelisted:
+3. Start the local API:
 
    ```powershell
-   python server.py --cors-origin https://<your-account>.github.io
+   python server.py
    ```
 
-   `--cors-origin` is repeatable and can also be supplied via the
-   `PASSWORD_STORAGE_ALLOWED_ORIGINS` environment variable (comma-separated).
-   The origin is **scheme://host only (no path)** — serving from a `/repo/`
-   subpath is still the same origin. By default **no cross-origin access is
-   allowed**; you must whitelist explicitly. Entries are normalized on startup
-   (lowercase scheme/host, default ports dropped, paths stripped; the final
-   allow-list is printed at startup).
+   The server automatically derives your GitHub Pages origin
+   (`https://<your-account>.github.io`) from the repo's `origin` remote at
+   startup (printed as `Auto-detected GitHub Pages origin from git remote:
+   ...`); no extra flags needed for the standard `<account>.github.io` setup.
+   For a **custom domain** or any other origin, still add `--cors-origin`
+   (repeatable) or the `PASSWORD_STORAGE_ALLOWED_ORIGINS` environment
+   variable (comma-separated) — explicit entries are merged with the
+   auto-detected one. The origin is **scheme://host only (no path)** —
+   serving from a `/repo/` subpath is still the same origin. If the git
+   remote cannot be detected or is not a github.com URL, **no cross-origin
+   access is allowed** (fail-closed); you must whitelist explicitly.
+   Entries are normalized on startup (lowercase scheme/host, default ports
+   dropped, paths stripped; the final allow-list is printed at startup).
+   Remotes in **`ssh://` URL form** are not auto-detected (only the HTTPS
+   and `git@github.com:` SCP forms are) — use `--cors-origin` for such
+   setups. Also, if you cloned someone else's repo, the auto-detected origin
+   belongs to the **upstream owner's** github.io domain (it only affects the
+   CSRF defense-in-depth check; the API still requires a login token) —
+   override with an explicit `--cors-origin` if unsure.
 
 Then open `https://<your-account>.github.io/<repo>/`. The page loads the
 frontend over HTTPS and calls the local Flask API at `http://127.0.0.1:5000`.
