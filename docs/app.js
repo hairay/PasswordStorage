@@ -166,7 +166,8 @@ function clearRevealTimers() {
 // ---------- 登入 / 註冊 / 登出 ----------
 async function handleLogin(event) {
   event.preventDefault();
-  const username = $("login-username").value;
+  // 帳號去除前後空白（貼上/瀏覽器自動填入常夾帶空白；密碼不 trim——密碼可能合法含空白）
+  const username = $("login-username").value.trim();
   const password = $("login-password").value;
   showLoginMessage("");
 
@@ -185,7 +186,10 @@ async function handleLogin(event) {
     return;
   }
   if (result.status === 404) {
-    // 查無此帳號：比照桌面版詢問是否直接建立新帳號（自動註冊）
+    // 查無此帳號：先顯示明確訊息（單引號內為實際送出的帳號字串，
+    // 讓大小寫不符/隱藏空白等問題當場現形），再比照桌面版詢問是否建立新帳號；
+    // 使用者按「取消」後訊息保留在登入頁
+    showLoginMessage(`Account '${username}' was not found. Usernames are case-sensitive.`);
     if (confirm("Do you want to create a new one?")) {
       await registerAndEnter(username, password);
     }
