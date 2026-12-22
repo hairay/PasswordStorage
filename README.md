@@ -36,6 +36,16 @@ python test_server.py
 
 ## Web Version
 
+```
+瀏覽器 ──HTTPS──> <user>.github.io/<repo>/   （前端：GitHub Pages，由 docs/ 發佈）
+   └──HTTP──> http://127.0.0.1:5000           （本地 Flask API）
+                    └──> 本地 PasswordsDB（與桌面版共用）
+```
+
+Two usage modes:
+
+**A. 純本地（localhost）**
+
 ```powershell
 pip install -r requirements.txt
 python server.py
@@ -43,27 +53,64 @@ python server.py
 
 Then open <http://127.0.0.1:5000> (defaults to `127.0.0.1:5000`; override with
 `python server.py --host <host> --port <port>`). The web version is a plain
-HTML/CSS/JS single page served by Flask and shares the same `PasswordsDB`
-database, users and encrypted passwords as the desktop app. The first run also
-creates the ignored `PasswordsDB.secret` (Flask session secret) next to the
-database; losing it only invalidates active web sessions.
+HTML/CSS/JS single page served by Flask from `docs/` (single source shared
+with GitHub Pages) and shares the same `PasswordsDB` database, users and
+encrypted passwords as the desktop app. The first run also creates the ignored
+`PasswordsDB.secret` (signing secret for the login token) next to the
+database; losing it only invalidates issued tokens.
 
-> **⚠️ Security warning:** this server is designed for single-user, local use
-> and serves **plaintext HTTP** on Werkzeug's development server. Binding
-> `--host` to a non-loopback address exposes master passwords and revealed
-> passwords on the network unencrypted (no TLS) — not recommended. For remote
-> access, put the app behind a reverse proxy with TLS instead.
+**B. GitHub Pages 前端 + 本地 API**
+
+1. Push this repo to GitHub (the frontend lives in `docs/`).
+2. Repo **Settings → Pages** → *Deploy from a branch* → pick `master` (or
+   `main`) **+ `/docs` folder** → **Save** → wait for the build to finish.
+3. Start the local API with your Pages origin whitelisted:
+
+   ```powershell
+   python server.py --cors-origin https://<your-account>.github.io
+   ```
+
+   `--cors-origin` is repeatable and can also be supplied via the
+   `PASSWORD_STORAGE_ALLOWED_ORIGINS` environment variable (comma-separated).
+   The origin is **scheme://host only (no path)** — serving from a `/repo/`
+   subpath is still the same origin. By default **no cross-origin access is
+   allowed**; you must whitelist explicitly. Entries are normalized on startup
+   (lowercase scheme/host, default ports dropped, paths stripped; the final
+   allow-list is printed at startup).
+
+Then open `https://<your-account>.github.io/<repo>/`. The page loads the
+frontend over HTTPS and calls the local Flask API at `http://127.0.0.1:5000`.
+Chrome/Edge/Firefox treat `127.0.0.1` as a trustworthy origin, so an HTTPS
+page calling `http://127.0.0.1` is **not** blocked as mixed content —
+**Safari compatibility is not guaranteed**. The frontend CSP restricts
+`connect-src` to `127.0.0.1`/`localhost` (any port); if you run the API on a
+different host, update the CSP meta in `docs/index.html` accordingly.
+
+### Web security notes
+- Login returns a **Bearer token** (stateless HMAC signature, expires after
+  **24 hours**). It is stored in the browser's `localStorage`; logging out
+  deletes it locally. There is **no server-side revocation** — a known
+  trade-off of stateless tokens. If you set `PASSWORD_STORAGE_SECRET_KEY`
+  yourself, use a **long random value** (e.g.
+  `python -c "import secrets;print(secrets.token_urlsafe(48))"`); weak values
+  reduce the token's forgery resistance.
+- CSRF is still defended in depth (`X-Requested-With` header + Origin/Referer
+  checks), and CORS is disabled by default (explicit allow-list required).
+- Per-username login throttle: 5 failures within 5 minutes → temporary
+  lockout. Known trade-off: during the lockout even correct passwords are
+  rejected. This is intentional anti-brute-force behaviour.
+- > **⚠️ Security warning:** this server is designed for single-user, local
+  > use and serves **plaintext HTTP** on Werkzeug's development server.
+  > Binding `--host` to a non-loopback address exposes master passwords and
+  > revealed passwords on the network unencrypted (no TLS) — not recommended.
+  > For remote access, put the app behind a reverse proxy with TLS instead.
 
 ### Web Features
 - Login with the same auto-register flow as the desktop version
 - Add / generate / search / edit / delete passwords
 - Reveal shows the plaintext for 20 seconds, then masks it again automatically
-- Copy Password writes to the clipboard and best-effort clears it after 30 seconds
-- Session cookie protected with CSRF header checks and a per-username login
-  throttle (5 failures within 5 minutes → temporary lockout)
-- Known throttle trade-off: after 5 failed login attempts an account is
-  locked for 5 minutes — correct passwords are rejected during the lockout.
-  This is intentional anti-brute-force behaviour.
+- Copy Password writes to the clipboard and best-effort clears it after 30
+  seconds (only when the clipboard content is unchanged)
 
 # Preview Images
 

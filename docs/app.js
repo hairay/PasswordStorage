@@ -2,11 +2,15 @@
 /* ==============================================================================
    模組名稱：app.js
    功能描述：Password Storage 網頁版前端邏輯（純 JavaScript，無任何框架）。
+   部署模式：前端可部署於 GitHub Pages（github.io 子路徑），以相對路徑載入
+   資源，並跨站呼叫本機 Flask API（Bearer token 認證）。
    安全設計（關鍵）：
      1. 所有使用者資料（名稱、備註、密碼）一律以 createElement + textContent
         渲染，絕不串接 innerHTML / insertAdjacentHTML，避免 XSS。
-     2. 所有 API 呼叫統一經由 apiFetch，附帶 Content-Type: application/json 與
-        X-Requested-With: XMLHttpRequest 標頭（後端 CSRF 防護所需）。
+     2. API 呼叫統一經由 apiFetch：附帶 Content-Type: application/json 與
+        X-Requested-With 標頭（後端 CSRF 縱深防禦所需），並在已登入時附帶
+        Authorization: Bearer 標頭。token 存於 localStorage（24 小時過期、
+        登出即刪、無伺服器端撤銷——無狀態 token 的已知取捨）。
      3. 明文密碼只在 Reveal / 複製時短暫存在：顯示 20 秒後自動回遮蔽、
         剪貼簿內容 30 秒後 best-effort 清空。
    ============================================================================== */
@@ -24,9 +28,56 @@ function $(id) {
   return document.getElementById(id);
 }
 
+// ---------- Token 與 API 基底 ----------
+const TOKEN_STORAGE_KEY = "password_storage_token"; // localStorage 中保存 Bearer token 的 key
+
+function getStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch (storageError) {
+    return null; // localStorage 不可用（如某些隱私模式）時視同未登入
+  }
+}
+
+function storeToken(token) {
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch (storageError) {
+    // 儲存失敗時忽略：本次登入仍可用，重新載入頁面需重新登入
+  }
+}
+
+function clearStoredToken() {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch (storageError) {
+    // 移除失敗時忽略
+  }
+}
+
+/**
+ * 解析 API 基底網址（供 apiFetch 統一使用）：
+ * 1. APP_CONFIG.apiBaseUrl 非空 → 直接使用（明確覆寫）
+ * 2. 本機（127.0.0.1 / localhost）→ 同源（基底為空字串）
+ * 3. 其他（如 github.io）→ 預設本機 API http://127.0.0.1:5000
+ */
+function resolveApiBase() {
+  if (typeof APP_CONFIG !== "undefined" && APP_CONFIG && APP_CONFIG.apiBaseUrl) {
+    return APP_CONFIG.apiBaseUrl;
+  }
+  const host = location.hostname;
+  if (host === "127.0.0.1" || host === "localhost") {
+    return "";
+  }
+  return "http://127.0.0.1:5000";
+}
+
 /**
  * 統一的 API 呼叫包裝函式：
+ * - 依 resolveApiBase() 組出完整 API 網址（本機同源或跨源呼叫本機 API）
  * - 一律附帶 Content-Type: application/json 與 X-Requested-With 標頭
+ * - localStorage 有 token 時附帶 Authorization: Bearer 標頭
+ *   （login/register/generate 不需要，但附帶無害；session 端點需要）
  * - 回傳 { status, data }；網路錯誤時 status 為 0
  */
 async function apiFetch(url, options = {}) {
@@ -34,8 +85,12 @@ async function apiFetch(url, options = {}) {
     { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
     options.headers || {}
   );
+  const token = getStoredToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
   try {
-    const response = await fetch(url, Object.assign({}, options, { headers: headers }));
+    const response = await fetch(resolveApiBase() + url, Object.assign({}, options, { headers: headers }));
     let data = null;
     try {
       data = await response.json();
@@ -56,9 +111,10 @@ function closeDialogIfOpen(id) {
   }
 }
 
-/** 收到 401 代表 session 已失效：關閉彈窗、切回登入畫面並提示 */
+/** 收到 401 代表 token 已失效／過期：刪除 token、關閉彈窗、切回登入畫面並提示 */
 function handleAuthLoss(result) {
   if (result.status === 401) {
+    clearStoredToken();
     closeDialogIfOpen("edit-dialog");
     closeDialogIfOpen("notes-dialog");
     editingEntry = null;
@@ -119,8 +175,10 @@ async function handleLogin(event) {
     body: JSON.stringify({ username: username, password: password }),
   });
 
-  if (result.status === 200) {
-    currentUser = username;
+  if (result.status === 200 && result.data && result.data.token) {
+    // 登入成功：保存 Bearer token（24 小時過期），使用者名稱以伺服器回傳為準
+    storeToken(result.data.token);
+    currentUser = result.data.username || username;
     $("login-password").value = "";
     showVaultView();
     await loadEntries();
@@ -151,8 +209,10 @@ async function registerAndEnter(username, password) {
     body: JSON.stringify({ username: username, password: password }),
   });
 
-  if (result.status === 201) {
-    currentUser = username;
+  if (result.status === 201 && result.data && result.data.token) {
+    // 註冊成功（自動登入）：保存 Bearer token
+    storeToken(result.data.token);
+    currentUser = result.data.username || username;
     $("login-password").value = "";
     showVaultView();
     await loadEntries();
@@ -169,8 +229,12 @@ async function registerAndEnter(username, password) {
   showLoginMessage((result.data && result.data.error) || "Registration failed.");
 }
 
-async function handleLogout() {
-  await apiFetch("/api/logout", { method: "POST" });
+/**
+ * 登出：純前端刪除 token 即可（無狀態 token，伺服器不保存登入狀態，
+ * 已無 /api/logout 端點）。
+ */
+function handleLogout() {
+  clearStoredToken();
   showLoginView();
 }
 
@@ -519,7 +583,10 @@ function bindEvents() {
   $("notes-dialog-close").addEventListener("click", () => $("notes-dialog").close());
 }
 
-/** 頁面載入：先確認 session 狀態，已登入則直接顯示保險庫 */
+/**
+ * 頁面載入：帶 localStorage 中的 token 呼叫 GET /api/session 確認登入狀態
+ * （token 有效即直接顯示保險庫；無 token 或已過期則顯示登入畫面）。
+ */
 async function init() {
   bindEvents();
   const result = await apiFetch("/api/session");
@@ -527,9 +594,18 @@ async function init() {
     currentUser = result.data.username;
     showVaultView();
     await loadEntries();
-  } else {
-    showLoginView();
+    return;
   }
+  if (result.status === 200 && result.data && result.data.authenticated === false) {
+    // 伺服器明確回應「未登入」（無 token 或 token 已過期）：清除殘留 token，
+    // 不讓過期 token 留在 localStorage 等到下次請求 401 才清
+    if (getStoredToken()) {
+      clearStoredToken();
+    }
+  }
+  // status 0（伺服器不可達）或非 200／5xx：保留 token 不誤清——
+  // 使用者啟動本地 API 後重新整理本頁即可自動登入
+  showLoginView();
 }
 
 document.addEventListener("DOMContentLoaded", init);

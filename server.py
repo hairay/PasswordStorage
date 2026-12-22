@@ -1,17 +1,26 @@
 # ==============================================================================
 # 模組名稱：server.py
 # 功能描述：密碼管理器的網頁版後端（Flask），與桌面版（main.py）共用 db.py 資料層。
+#           前端可部署於 GitHub Pages（github.io），由瀏覽器跨站呼叫本機 API。
 # 核心技術：
-#   1. Flask Session（簽章 Cookie）保存登入狀態（HttpOnly + SameSite=Lax）。
-#   2. CSRF 防護：/api/* 的寫入方法必須帶 X-Requested-With 標頭，並驗證 Origin/Referer。
-#   3. 登入節流：記憶體內 per-username 失敗計數（threading.Lock 保護），
+#   1. Bearer Token 認證（無狀態、HMAC 簽章）：github.io 跨站呼叫本地 API 時，
+#      SameSite／第三方 cookie 封鎖使 session cookie 不可行；改用 Bearer token，
+#      由前端保存並於 Authorization 標頭攜帶，不依賴 cookie。
+#   2. CSRF 縱深防禦：/api/* 的寫入方法仍須帶 X-Requested-With 標頭，並驗證
+#      Origin/Referer（同 host，或 origin 位於 CORS 允許清單）。
+#   3. CORS：預設不放行任何跨源（安全預設）；僅對允許清單內的 origin 回應
+#      跨源標頭，並支援 Chrome Private Network Access preflight。
+#   4. 登入節流：記憶體內 per-username 失敗計數（threading.Lock 保護），
 #      5 分鐘內失敗 5 次即暫時鎖定。
 # 安全約束：
-#   - 任何回應或 log 皆不得包含明文密碼或金鑰內容。
+#   - 任何回應或 log 皆不得包含明文密碼、金鑰或 token 內容。
 #   - 模組 import 時不得觸碰資料庫；資料庫初始化統一放在 __main__ 區塊。
 # ==============================================================================
 
 import argparse
+import base64
+import hashlib
+import hmac
 import os
 import secrets
 import sqlite3
@@ -22,7 +31,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cryptography.fernet import InvalidToken
-from flask import Flask, current_app, jsonify, render_template, request, session
+from flask import Flask, current_app, g, jsonify, render_template, request
 
 import db
 from password_generator import generate_strong_password
@@ -32,6 +41,10 @@ NOTES_MAX_LENGTH = 2000
 # 強密碼產生長度範圍
 GENERATE_MIN_LENGTH = 4
 GENERATE_MAX_LENGTH = 128
+# Bearer token 有效期限（24 小時）
+TOKEN_TTL_SECONDS = 24 * 3600
+# 派生 token 簽章金鑰時的 domain separation 常數（避免與其他用途共用同一把 key）
+_TOKEN_KEY_CONTEXT = b"password-storage/bearer-token/v1"
 
 # 清單上的密碼遮蔽顯示字串（與桌面版 filterPasswords 一致）
 MASKED_PASSWORD = "********"
@@ -85,7 +98,7 @@ def _secret_file_path():
 
 def _load_secret_key(explicit_key=None):
     """
-    決定 Flask session 的簽章金鑰，優先順序：
+    決定應用程式 secret（Bearer token 簽章金鑰的來源），優先順序：
       1. create_app(secret_key=...) 傳入參數
       2. 環境變數 PASSWORD_STORAGE_SECRET_KEY
       3. 既有的 PasswordsDB.secret 檔案
@@ -117,16 +130,81 @@ def _load_secret_key(explicit_key=None):
 
 
 # ==============================================================================
+# Bearer Token：無狀態 HMAC 簽章（payload = username|到期 unix 時間|nonce）
+# ==============================================================================
+def _as_bytes(value):
+    """將 secret 統一為 bytes（檔案／環境變數讀入為 str，測試可能傳 bytes）。"""
+    if isinstance(value, bytes):
+        return value
+    return str(value).encode("utf-8")
+
+
+def _derive_token_key(secret_key):
+    """
+    自應用程式 secret 派生 token 簽章金鑰：
+    HMAC-SHA256(secret, "password-storage/bearer-token/v1")，含 domain
+    separation，與未來其他用途的金鑰互相隔離。
+    """
+    return hmac.new(_as_bytes(secret_key), _TOKEN_KEY_CONTEXT, hashlib.sha256).digest()
+
+
+def _issue_token(username, token_key, ttl_seconds=TOKEN_TTL_SECONDS):
+    """
+    簽發 Bearer token（無狀態，伺服器端不保存任何資料）：
+      payload = username|到期 unix 時間|nonce
+      token   = base64url(payload) + "." + base64url(HMAC-SHA256(token_key, payload))
+    """
+    expiry = int(time.time()) + int(ttl_seconds)
+    # nonce 確保同一使用者每次登入產生的 token 皆不同
+    nonce = secrets.token_hex(16)
+    payload = f"{username}|{expiry}|{nonce}".encode("utf-8")
+    signature = hmac.new(token_key, payload, hashlib.sha256).digest()
+    return (
+        base64.urlsafe_b64encode(payload).decode("ascii")
+        + "."
+        + base64.urlsafe_b64encode(signature).decode("ascii")
+    )
+
+
+def _verify_token(token, token_key):
+    """
+    驗證 Bearer token：成功回傳 username；任何格式錯誤、簽章不符或已過期
+    一律回傳 None（不拋例外，避免洩漏驗證細節）。
+    """
+    try:
+        payload_b64, signature_b64 = token.split(".")
+        payload = base64.urlsafe_b64decode(payload_b64.encode("ascii"))
+        signature = base64.urlsafe_b64decode(signature_b64.encode("ascii"))
+        expected = hmac.new(token_key, payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected):
+            return None  # 簽章不符（偽造或遭竄改）
+        # 從右側切 2 次，允許 username 本身包含 '|'（簽章已保證 payload 完整性）
+        username, expiry_text, _nonce = payload.decode("utf-8").rsplit("|", 2)
+        if time.time() > int(expiry_text):
+            return None  # token 已過期
+        return username
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return None
+
+
+# ==============================================================================
 # 共用輔助函式與裝飾器
 # ==============================================================================
-def login_required(view):
-    """裝飾器：要求 Flask session 中已有登入使用者，否則回 401。"""
-    @wraps(view)
-    def wrapper(*args, **kwargs):
-        if not session.get("user"):
-            return jsonify({"error": "unauthorized"}), 401
-        return view(*args, **kwargs)
-    return wrapper
+def _bearer_token():
+    """從 Authorization 標頭取出 Bearer token；無標頭或格式不符回傳 None。"""
+    header = request.headers.get("Authorization", "")
+    if header.startswith("Bearer "):
+        token = header[len("Bearer "):].strip()
+        return token or None
+    return None
+
+
+def _current_user(token_key):
+    """驗證請求攜帶的 Bearer token；有效回傳 username，否則回傳 None。"""
+    token = _bearer_token()
+    if token is None:
+        return None
+    return _verify_token(token, token_key)
 
 
 def db_error_guard(view):
@@ -180,35 +258,110 @@ def _masked_password(blob):
 # ==============================================================================
 # App Factory
 # ==============================================================================
-def create_app(secret_key=None):
-    """建立並設定 Flask 應用程式與所有路由（不觸碰資料庫）。"""
-    app = Flask(__name__, template_folder="templates", static_folder="static")
+def _normalize_origin(value):
+    """
+    正規化單一 CORS origin 條目（部署容錯，不改變比對語意）：
+    - scheme 與 host 轉小寫
+    - 去除預設 port（https→443、http→80）
+    - 剝除路徑部分（如尾斜線）
+    :return: 正規化後的 origin（scheme://host[:port]）；無法解析出 scheme+host
+             或含可疑格式（userinfo）時回傳 None
+    """
+    if not isinstance(value, str):
+        return None
+    parts = urlsplit(value.strip())
+    scheme = parts.scheme.lower()
+    host = parts.netloc.lower()
+    if not scheme or not host or "@" in host:
+        return None  # 無 scheme/host，或 netloc 含 userinfo（可疑格式）
+    if scheme == "https" and host.endswith(":443"):
+        host = host[: -len(":443")]
+    elif scheme == "http" and host.endswith(":80"):
+        host = host[: -len(":80")]
+    return f"{scheme}://{host}"
+
+
+def create_app(secret_key=None, allowed_origins=None):
+    """
+    建立並設定 Flask 應用程式與所有路由（不觸碰資料庫）。
+    :param secret_key: 應用程式 secret（token 簽章金鑰來源）；None 時走既有載入邏輯
+    :param allowed_origins: CORS 允許的跨源 origin 清單（scheme://host[:port]）；
+                            None 時讀環境變數 PASSWORD_STORAGE_ALLOWED_ORIGINS，
+                            預設為空（不放行任何跨源）
+    """
+    secret = secret_key or _load_secret_key()
+    token_key = _derive_token_key(secret)
+
+    # CORS 允許清單（安全預設：空集合，不放行任何跨源）。
+    # 條目經正規化（scheme/host 小寫、去預設 port、剝除路徑）後，
+    # 仍以「精確字串集合」比對——不做前綴/子字串比對，維持 fail-closed。
+    if allowed_origins is None:
+        raw = os.environ.get("PASSWORD_STORAGE_ALLOWED_ORIGINS", "")
+        allowed_origins = [item.strip() for item in raw.split(",") if item.strip()]
+    normalized_origins = []
+    for entry in allowed_origins:
+        origin = _normalize_origin(entry)
+        if origin is None:
+            print(
+                f"WARNING: ignoring invalid CORS origin entry: {entry!r} "
+                "(expected scheme://host[:port], e.g. https://user.github.io)"
+            )
+        elif origin not in normalized_origins:
+            normalized_origins.append(origin)
+    allowed_origins = set(normalized_origins)
+
+    # 前端單一來源於 docs/（本地與 GitHub Pages 共用），靜態檔案直接掛在根路徑
+    app = Flask(__name__, template_folder="docs", static_folder="docs", static_url_path="")
     app.config.update(
-        SECRET_KEY=secret_key or _load_secret_key(),
-        SESSION_COOKIE_HTTPONLY=True,
-        SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_NAME="password_storage_session",
+        SECRET_KEY=secret,
         MAX_CONTENT_LENGTH=64 * 1024,  # 限制請求主體大小，降低濫用風險
     )
+    # 保存正規化後的最終白名單，供啟動訊息（__main__）顯示與部署確認
+    app.config["CORS_ALLOWED_ORIGINS"] = allowed_origins
 
     # 登入節流器（每個 app 實例獨立一份）
     throttle = LoginThrottle()
 
+    def _origin_of(value):
+        """取出 Origin/Referer 的 origin 部分（scheme://netloc）；無 netloc 回傳 None。"""
+        parts = urlsplit(value)
+        if not parts.netloc:
+            return None
+        if parts.scheme:
+            return f"{parts.scheme}://{parts.netloc}"
+        return parts.netloc
+
+    def login_required(view):
+        """
+        裝飾器：驗證 Authorization: Bearer <token>；成功將使用者存入 flask.g，
+        失敗（無 token、簽章偽造或過期）回 401 unauthorized。
+        """
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            user = _current_user(token_key)
+            if not user:
+                return jsonify({"error": "unauthorized"}), 401
+            g.user = user
+            return view(*args, **kwargs)
+        return wrapper
+
     # ------------------------------------------------------------------
-    # CSRF 防護：/api/* 的寫入方法必須帶 X-Requested-With 標頭（僅同源前端會帶）
+    # CSRF 縱深防禦：/api/* 的寫入方法必須帶 X-Requested-With 標頭，並驗證
+    # Origin/Referer——通過條件為「同 host」或「origin 在 CORS 允許清單內」
+    # （Bearer token 本身無 CSRF 攻擊面，此檢查為縱深防禦）
     # ------------------------------------------------------------------
     @app.before_request
     def csrf_protect():
         if request.path.startswith("/api/") and request.method in ("POST", "PUT", "DELETE"):
             if request.headers.get("X-Requested-With") != "XMLHttpRequest":
                 return jsonify({"error": "csrf_check_failed"}), 403
-            # 若帶 Origin/Referer，其 host 必須與本站一致，阻擋跨站偽造來源
             for header_name in ("Origin", "Referer"):
                 value = request.headers.get(header_name)
                 if value:
                     parts = urlsplit(value)
                     if parts.netloc and parts.netloc != request.host:
-                        return jsonify({"error": "csrf_check_failed"}), 403
+                        if _origin_of(value) not in allowed_origins:
+                            return jsonify({"error": "csrf_check_failed"}), 403
         return None
 
     # ------------------------------------------------------------------
@@ -220,24 +373,43 @@ def create_app(secret_key=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    # ------------------------------------------------------------------
+    # CORS：僅對允許清單內的 origin 回應跨源標頭（預設不放行任何跨源）。
+    # 不加 Access-Control-Allow-Credentials（token 認證不使用 cookie）。
+    # ------------------------------------------------------------------
+    @app.after_request
+    def cors_headers(response):
+        origin = request.headers.get("Origin")
+        if origin and origin in allowed_origins:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.vary.add("Origin")
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Requested-With, Authorization"
+            response.headers["Access-Control-Max-Age"] = "600"
+            # Chrome 的 Private Network Access：公開（HTTPS）頁面對本機發送
+            # preflight 時，伺服器需明確同意
+            if request.method == "OPTIONS":
+                response.headers["Access-Control-Allow-Private-Network"] = "true"
+        return response
+
     # 請求主體過大（超過 MAX_CONTENT_LENGTH）時回 JSON 格式錯誤，維持 API 一致性
     @app.errorhandler(413)
     def payload_too_large(error):
         return jsonify({"error": "payload_too_large"}), 413
 
     # ------------------------------------------------------------------
-    # 頁面路由
+    # 頁面與靜態資源（docs/ 單一來源；/style.css、/app.js、/config.js 由 static 服務）
     # ------------------------------------------------------------------
     @app.get("/")
     def index():
         return render_template("index.html")
 
     # ------------------------------------------------------------------
-    # 登入狀態 API
+    # 登入狀態 API（Bearer token）
     # ------------------------------------------------------------------
     @app.get("/api/session")
     def api_session():
-        user = session.get("user")
+        user = _current_user(token_key)
         return jsonify({"authenticated": user is not None, "username": user})
 
     @app.post("/api/login")
@@ -264,8 +436,11 @@ def create_app(secret_key=None):
 
         if result == "yes":
             throttle.reset(username)
-            session["user"] = username
-            return jsonify({"ok": True})
+            return jsonify({
+                "ok": True,
+                "token": _issue_token(username, token_key),
+                "username": username,
+            })
 
         # 密碼錯誤與帳號不存在皆計入失敗次數，避免帳號列舉暴力破解
         throttle.record_failure(username)
@@ -290,14 +465,12 @@ def create_app(secret_key=None):
         except sqlite3.IntegrityError:
             return jsonify({"error": "user_exists"}), 409
 
-        # 註冊成功後自動登入（與桌面版行為一致）
-        session["user"] = username
-        return jsonify({"ok": True}), 201
-
-    @app.post("/api/logout")
-    def api_logout():
-        session.clear()
-        return jsonify({"ok": True})
+        # 註冊成功後自動登入（與桌面版行為一致）：簽發 Bearer token
+        return jsonify({
+            "ok": True,
+            "token": _issue_token(username, token_key),
+            "username": username,
+        }), 201
 
     # ------------------------------------------------------------------
     # 密碼 CRUD API（全部需登入；db 函式皆以使用者過濾，天然具備擁有者隔離）
@@ -306,7 +479,7 @@ def create_app(secret_key=None):
     @login_required
     @db_error_guard
     def api_list_passwords():
-        rows = db.readPasswords(session["user"])
+        rows = db.readPasswords(g.user)
         result = [
             {
                 "id": password_id,
@@ -331,14 +504,14 @@ def create_app(secret_key=None):
         if error is not None:
             return error
         try:
-            db.insertPasswordData(session["user"], data["name"], data["password"], notes)
+            db.insertPasswordData(g.user, data["name"], data["password"], notes)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"ok": True}), 201
 
     def _ensure_owned(password_id):
         """確認該 id 的密碼屬於目前使用者；不存在時回傳 404 回應（否則回傳 None）。"""
-        blob = db.readPassword(session["user"], password_id)
+        blob = db.readPassword(g.user, password_id)
         if blob is None:
             return jsonify({"error": "not_found"}), 404
         return None
@@ -360,7 +533,7 @@ def create_app(secret_key=None):
         if not_found is not None:
             return not_found
         try:
-            db.updatePassword(session["user"], password_id, data["name"], data["password"], notes)
+            db.updatePassword(g.user, password_id, data["name"], data["password"], notes)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"ok": True})
@@ -372,14 +545,14 @@ def create_app(secret_key=None):
         not_found = _ensure_owned(password_id)
         if not_found is not None:
             return not_found
-        db.deletePassword(session["user"], password_id)
+        db.deletePassword(g.user, password_id)
         return jsonify({"ok": True})
 
     @app.get("/api/passwords/<int:password_id>/reveal")
     @login_required
     @db_error_guard
     def api_reveal_password(password_id):
-        blob = db.readPassword(session["user"], password_id)
+        blob = db.readPassword(g.user, password_id)
         if blob is None:
             return jsonify({"error": "not_found"}), 404
         try:
@@ -414,6 +587,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Password Storage 網頁版伺服器")
     parser.add_argument("--host", default="127.0.0.1", help="監聽位址（預設 127.0.0.1）")
     parser.add_argument("--port", type=int, default=5000, help="監聽埠（預設 5000）")
+    parser.add_argument(
+        "--cors-origin", action="append", default=None, metavar="ORIGIN",
+        help="允許跨源呼叫的 origin（scheme://host[:port]，不含路徑）；"
+             "可重複參數，並與環境變數 PASSWORD_STORAGE_ALLOWED_ORIGINS 合併",
+    )
     args = parser.parse_args()
 
     # M-1 安全警告：綁到非 loopback 位址時，以明文 HTTP 對外提供服務，風險極高
@@ -426,7 +604,23 @@ if __name__ == "__main__":
         print("remote access, put this app behind a reverse proxy with TLS instead.")
         print("=" * 74)
 
+    # CORS 允許清單：CLI 參數與環境變數（逗號分隔）合併
+    env_origins = [
+        item.strip()
+        for item in os.environ.get("PASSWORD_STORAGE_ALLOWED_ORIGINS", "").split(",")
+        if item.strip()
+    ]
+    merged_origins = list(args.cors_origin or []) + env_origins
+
     # 確保資料庫與資料表已建立（import 本模組時不會執行到這裡）
     db.createDB()
-    app = create_app()
+    app = create_app(allowed_origins=merged_origins or None)
+
+    # 啟動時顯示正規化後的最終 CORS 白名單，方便部署確認
+    effective_origins = app.config.get("CORS_ALLOWED_ORIGINS") or set()
+    if effective_origins:
+        print("CORS allowed origins (normalized): " + ", ".join(sorted(effective_origins)))
+    else:
+        print("CORS: no cross-origin origins allowed (default, fail-closed)")
+
     app.run(host=args.host, port=args.port)

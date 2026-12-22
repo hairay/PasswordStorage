@@ -3,11 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- CSP：僅允許同源腳本與樣式（前端無 inline script/style），防範 XSS 載入外部程式碼 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
-  <!-- 頁面標題與樣式（深色 Slate 主題，與桌面版一致） -->
+  <!-- CSP：腳本與樣式僅限同源（前端無 inline script/style）；API 請求
+       （connect-src）限同源與本機 127.0.0.1/localhost（任意 port），
+       供 GitHub Pages 前端呼叫本機 Flask API。若 API 綁其他主機，需同步修改此處。 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*">
+  <!-- 頁面標題與樣式（深色 Slate 主題，與桌面版一致；相對路徑供 Pages 子路徑部署） -->
   <title>Password Storage</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <!-- ==================== 登入檢視 ==================== -->
@@ -118,6 +120,8 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js"></script>
+  <!-- 先載入部署組態（APP_CONFIG），再載入主程式；相對路徑供 Pages 子路徑部署 -->
+  <script src="config.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
